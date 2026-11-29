@@ -1,6 +1,6 @@
 {
   "name": "goodwallet",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "private": true,
   "scripts": {
     "dev": " mkdir -p data && drizzle-kit push && next dev --turbo -p 3000",
@@ -45,7 +45,7 @@
     "@sentry/nextjs": "^10.56.0",
     "@solana-name-service/sns-sdk-kit": "^0.10.0",
     "@solana/webcrypto-ed25519-polyfill": "^6.9.0",
-    "@toruslabs/customauth": "^22.3.3",
+    "@toruslabs/customauth": "^23.0.0",
     "@walletconnect/utils": "^2.23.10",
     "@x402/core": "^2.19.0",
     "@x402/evm": "^2.19.0",
