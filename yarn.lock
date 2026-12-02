@@ -944,14 +944,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@goodsdks/good-reserve@npm:^0.1.3":
-  version: 0.1.3
-  resolution: "@goodsdks/good-reserve@npm:0.1.3"
+"@goodsdks/good-reserve@npm:^0.1.5":
+  version: 0.1.5
+  resolution: "@goodsdks/good-reserve@npm:0.1.5"
   dependencies:
     tsup: "npm:^8.3.5"
   peerDependencies:
     viem: "*"
-  checksum: 10c0/14502652df79f0a7fe51f520f4f2ec102fd3bcdf3b922d41daf6702c45c901d2a40e62baec92465453a12f6915d0b9aba33bb210b769f674cbe425458c01befc
+  checksum: 10c0/c53d54c20ffff23f8d3bba586dcea044676031f7ebe2c488cb4041c765e1b849adb775ea12e34949779897fce155848e3b4d0521a920f292087dc985a8df8638
   languageName: node
   linkType: hard
 
@@ -968,43 +968,43 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@goodwidget/ai-credits-widget@npm:0.1.16":
-  version: 0.1.16
-  resolution: "@goodwidget/ai-credits-widget@npm:0.1.16"
+"@goodwidget/ai-credits-widget@npm:0.1.17":
+  version: 0.1.17
+  resolution: "@goodwidget/ai-credits-widget@npm:0.1.17"
   dependencies:
     "@goodsdks/citizen-sdk": "npm:1.2.7"
-    "@goodwidget/core": "npm:0.1.6"
-    "@goodwidget/embed": "npm:0.1.5"
-    "@goodwidget/ui": "npm:0.1.9"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/e120e9c4417d79b5a4e1e044c85a9099b685bea1ea54c2af1ed2703f9b8bc75b2ace290bc0bcbd1a584fe851201ed3daa536c4d1c5006a80643cd0ee758e53a7
+  checksum: 10c0/01bd98c82ee464dc7131ad0ca918e716205565bc67cedb2bb1c2e1c7c73e90a942c1a1e5754ab1410f02580352a63e31e930eff763626da3102b6745fc204453
   languageName: node
   linkType: hard
 
-"@goodwidget/citizen-claim-widget@npm:0.2.2":
-  version: 0.2.2
-  resolution: "@goodwidget/citizen-claim-widget@npm:0.2.2"
+"@goodwidget/citizen-claim-widget@npm:0.2.3":
+  version: 0.2.3
+  resolution: "@goodwidget/citizen-claim-widget@npm:0.2.3"
   dependencies:
     "@goodsdks/citizen-sdk": "npm:1.2.8"
-    "@goodwidget/core": "npm:0.1.6"
-    "@goodwidget/embed": "npm:0.1.5"
-    "@goodwidget/ui": "npm:0.1.9"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/615119b14a48a933f6fc280e66a8f38cce31df13c948b38ec3b32afe6c4df814dc18aed4c490adbbce065e56dabd4d37bf2cd9c8e47ff0d3800baf96a261cd16
+  checksum: 10c0/2aa62bfce2b89ba4b72c38b4a5acc1dcc2e7cccf93ce9571bcbad771b13fa1abe1b0f0f4a7c0eb066e97204f71ee1ee5a0cf940b2cdf4f3e9637227e4a80970a
   languageName: node
   linkType: hard
 
-"@goodwidget/core@npm:0.1.6":
-  version: 0.1.6
-  resolution: "@goodwidget/core@npm:0.1.6"
+"@goodwidget/core@npm:0.1.7":
+  version: 0.1.7
+  resolution: "@goodwidget/core@npm:0.1.7"
   dependencies:
-    "@goodwidget/ui": "npm:0.1.9"
+    "@goodwidget/ui": "npm:0.1.10"
     tamagui: "npm:1.121.0"
     viem: "npm:^2.0.0"
   peerDependencies:
@@ -1013,16 +1013,16 @@ __metadata:
   peerDependenciesMeta:
     react-native:
       optional: true
-  checksum: 10c0/b6f8044bf5703909969083116a0ac64c74fed2747e5c35b618c1aed3b46e6d4d203af742767d258414aca354dacde0c18663c2dfef2dea07dd6833cf1fb2782a
+  checksum: 10c0/517bdef3cf7ab7201d39eece8319344c1dd501fa5b4d019a2c38246ead7fdf2015e18b00ae3193f2d45680edd75a88261ff94106779b501cf1e3320562c825f7
   languageName: node
   linkType: hard
 
-"@goodwidget/embed@npm:0.1.5":
-  version: 0.1.5
-  resolution: "@goodwidget/embed@npm:0.1.5"
+"@goodwidget/embed@npm:0.1.6":
+  version: 0.1.6
+  resolution: "@goodwidget/embed@npm:0.1.6"
   dependencies:
-    "@goodwidget/core": "npm:0.1.6"
-    "@goodwidget/ui": "npm:0.1.9"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/ui": "npm:0.1.10"
     "@r2wc/react-to-web-component": "npm:^2.0.3"
     "@reown/appkit": "npm:^1.8.22"
     "@reown/appkit-adapter-wagmi": "npm:^1.8.22"
@@ -1032,61 +1032,61 @@ __metadata:
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/376334ead40af96bd23d23476675d92808cee98006c48e8ed301c6f7d0fae313dad28c89260085d56773bdcc81afbed25ee84e408535f21e13d19f84fa287507
+  checksum: 10c0/7a1e2e20105f8ff6aa6be4201d3892ddeadc349f879b3b48e95c041788fb7ff5ae89b2dc8b26afef716c852e3a5d2396a4ccf68dc4a2c2d4bfbf35e81c0a3a52
   languageName: node
   linkType: hard
 
-"@goodwidget/goodreserve-widget@npm:0.1.8":
-  version: 0.1.8
-  resolution: "@goodwidget/goodreserve-widget@npm:0.1.8"
+"@goodwidget/goodreserve-widget@npm:0.1.9":
+  version: 0.1.9
+  resolution: "@goodwidget/goodreserve-widget@npm:0.1.9"
   dependencies:
-    "@goodsdks/good-reserve": "npm:^0.1.3"
-    "@goodwidget/core": "npm:0.1.6"
-    "@goodwidget/embed": "npm:0.1.5"
-    "@goodwidget/ui": "npm:0.1.9"
+    "@goodsdks/good-reserve": "npm:^0.1.5"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/8aa6bf347b421cd181003e0b08df4c0466f97f6041d2b7870840307fd4fae7412594692dc8bc61dc7349bce0fcf805bd3ab3f03ea3b33fac04ab795111abd160
+  checksum: 10c0/f7cd6952f403c594c97e65b25a5ba5fdcc82fb2dd52e2f5d4bf68652df541789dea7f51bccb4b2b7df3db8cd58f5a0ee79a6f5940c047e17df8af0ecfa5f5ff2
   languageName: node
   linkType: hard
 
-"@goodwidget/streaming-widget@npm:0.1.2":
-  version: 0.1.2
-  resolution: "@goodwidget/streaming-widget@npm:0.1.2"
+"@goodwidget/streaming-widget@npm:0.1.3":
+  version: 0.1.3
+  resolution: "@goodwidget/streaming-widget@npm:0.1.3"
   dependencies:
     "@goodsdks/streaming-sdk": "npm:1.1.0"
-    "@goodwidget/core": "npm:0.1.6"
-    "@goodwidget/embed": "npm:0.1.5"
-    "@goodwidget/ui": "npm:0.1.9"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/76d6aacc87b97ec1bbbeb436b427270ac9afb4ebc66c908e7e7e56565d7a967f85d4f90d18ae8e8e23d6a9a874ccbad1abb2c7f5883e0a869964b55bb99a8da8
+  checksum: 10c0/912c0e9e895f2afaacc91a1135f66ae40058583498527636b071a5991a336fd3a352ab7ee614ba02763af6e4873deb5652de55d8ea99614abf99fc7b820b9e37
   languageName: node
   linkType: hard
 
-"@goodwidget/superfluid-campaign-widget@npm:0.2.2":
-  version: 0.2.2
-  resolution: "@goodwidget/superfluid-campaign-widget@npm:0.2.2"
+"@goodwidget/superfluid-campaign-widget@npm:0.2.3":
+  version: 0.2.3
+  resolution: "@goodwidget/superfluid-campaign-widget@npm:0.2.3"
   dependencies:
-    "@goodwidget/citizen-claim-widget": "npm:0.2.2"
-    "@goodwidget/core": "npm:0.1.6"
-    "@goodwidget/embed": "npm:0.1.5"
-    "@goodwidget/ui": "npm:0.1.9"
+    "@goodwidget/citizen-claim-widget": "npm:0.2.3"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/83c897b62e8615faf9fcda31a8fea1fc6eb988a4bf24c3946cf46e226b3971c327a63cc666052c963866b1665a3d4d013641fda792d3435e519335f0e0fd0fcd
+  checksum: 10c0/d3b533938f1416d1077f27814fab8a013a35c4af3690bf429f2b2dea78bc2aee709f48ef7e518651cc18c2e35063ea0474063c787422ff42e0a079b838fa4f15
   languageName: node
   linkType: hard
 
-"@goodwidget/ui@npm:0.1.9":
-  version: 0.1.9
-  resolution: "@goodwidget/ui@npm:0.1.9"
+"@goodwidget/ui@npm:0.1.10":
+  version: 0.1.10
+  resolution: "@goodwidget/ui@npm:0.1.10"
   dependencies:
     "@tamagui/animations-react-native": "npm:^1.121.0"
     "@tamagui/core": "npm:1.121.0"
@@ -1105,7 +1105,7 @@ __metadata:
       optional: true
     react-native-svg:
       optional: true
-  checksum: 10c0/e566a2c9a40b32bf79a1c8bbd1a07b83056cbc46f950dfb967390a7a550ab6b39031869e0446e433c0d20dbcefd1369d80b89cd80a6e393b2cc2d51dc30d8c92
+  checksum: 10c0/3133af68a8d84222f577f44138300bfb0733e442ae28fe1ee119a8d3e532a99e31d88f85cf24d4b5cd0afbd84b99462c06ef0a9af5d9f9902af0ce7550bdd0b8
   languageName: node
   linkType: hard
 
@@ -9990,13 +9990,13 @@ __metadata:
     "@bitcoinerlab/secp256k1": "npm:^1.2.0"
     "@electric-sql/pglite": "npm:^0.5.3"
     "@gooddollar/goodprotocol": "npm:^2.2.0"
-    "@goodwidget/ai-credits-widget": "npm:0.1.16"
-    "@goodwidget/core": "npm:0.1.6"
-    "@goodwidget/embed": "npm:0.1.5"
-    "@goodwidget/goodreserve-widget": "npm:0.1.8"
-    "@goodwidget/streaming-widget": "npm:0.1.2"
-    "@goodwidget/superfluid-campaign-widget": "npm:0.2.2"
-    "@goodwidget/ui": "npm:0.1.9"
+    "@goodwidget/ai-credits-widget": "npm:0.1.17"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/goodreserve-widget": "npm:0.1.9"
+    "@goodwidget/streaming-widget": "npm:0.1.3"
+    "@goodwidget/superfluid-campaign-widget": "npm:0.2.3"
+    "@goodwidget/ui": "npm:0.1.10"
     "@hcaptcha/react-hcaptcha": "npm:^2.0.2"
     "@json-rpc-tools/utils": "npm:^1.7.6"
     "@lifi/sdk": "npm:^4.1.0"
