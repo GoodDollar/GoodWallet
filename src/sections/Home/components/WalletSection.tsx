@@ -31,6 +31,7 @@ import { isPwa } from "@/utils/pwa"
 import {
   coreDashboardActions,
   type DashboardAction,
+  trailingDashboardActions,
   widgetDashboardActions,
 } from "@/widgets/registry"
 
@@ -38,22 +39,26 @@ import { Menu } from "./Menu"
 import { ProfileCard } from "./ProfileCard"
 import styles from "./WalletSection.module.css"
 
-// Widget dashboard buttons that should report a click. Core actions
-// (Send/Receive/Swap/...) are intentionally excluded - they only track
-// action completion, not the click itself.
-type WidgetTabSelectedEventType =
+// Dashboard buttons that should report a click: widget buttons (keyed by their
+// widget ID, which is also their action ID) and the Invite rewards shortcut.
+// Core actions (Send/Receive/Swap/...) are intentionally excluded - they only
+// track action completion, not the click itself.
+type DashboardActionClickEventType =
   | AnalyticsEventTypes.AICreditsTabSelected
   | AnalyticsEventTypes.GoodReserveTabSelected
   | AnalyticsEventTypes.SuperfluidCampaignTabSelected
   | AnalyticsEventTypes.StreamingTabSelected
+  | AnalyticsEventTypes.InviteRewardsShortcutSelected
 
-const widgetActionEventType: Record<string, WidgetTabSelectedEventType> = {
-  "goodwidget.ai-credits": AnalyticsEventTypes.AICreditsTabSelected,
-  "goodwidget.goodreserve": AnalyticsEventTypes.GoodReserveTabSelected,
-  "goodwidget.superfluid-campaign":
-    AnalyticsEventTypes.SuperfluidCampaignTabSelected,
-  "goodwidget.streaming": AnalyticsEventTypes.StreamingTabSelected,
-}
+const dashboardActionEventType: Record<string, DashboardActionClickEventType> =
+  {
+    "goodwidget.ai-credits": AnalyticsEventTypes.AICreditsTabSelected,
+    "goodwidget.goodreserve": AnalyticsEventTypes.GoodReserveTabSelected,
+    "goodwidget.superfluid-campaign":
+      AnalyticsEventTypes.SuperfluidCampaignTabSelected,
+    "goodwidget.streaming": AnalyticsEventTypes.StreamingTabSelected,
+    "invite-rewards": AnalyticsEventTypes.InviteRewardsShortcutSelected,
+  }
 
 export default function WalletSection({
   children,
@@ -215,10 +220,12 @@ export default function WalletSection({
     receive: homeTranslations.receive,
     swap: homeTranslations.swap,
     walletconnect: homeTranslations.walletConnect,
+    "invite-rewards": homeTranslations.inviteRewards,
   }
   const dashboardActions: readonly DashboardAction[] = [
     ...coreDashboardActions,
     ...widgetDashboardActions,
+    ...trailingDashboardActions,
   ]
 
   return (
@@ -262,19 +269,20 @@ export default function WalletSection({
                   : action.id === "walletconnect" && sessions.length > 0
                     ? "connected"
                     : undefined
-              const widgetEventType = action.widgetId
-                ? widgetActionEventType[action.widgetId]
-                : undefined
+              const clickEventType = dashboardActionEventType[action.id]
+              const actionSearch = action.searchParams
+                ? `?${action.searchParams}`
+                : ""
 
               return (
                 <Link
                   key={action.id}
-                  href={`/${locale}/${action.routeSlug}`}
+                  href={`/${locale}/${action.routeSlug}${actionSearch}`}
                   scroll={false}
                   prefetch={true}
                   onClick={
-                    widgetEventType
-                      ? () => captureEvent({ type: widgetEventType })
+                    clickEventType
+                      ? () => captureEvent({ type: clickEventType })
                       : undefined
                   }
                 >

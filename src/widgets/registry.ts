@@ -27,6 +27,8 @@ export type DashboardAction = {
   label: string
   icon: DashboardIcon
   widgetId?: string
+  /** Query string (without "?") appended to the action route, e.g. "tab=invite". */
+  searchParams?: string
 }
 
 const readBooleanEnv = (
@@ -366,3 +368,17 @@ export const getWidgetDashboardActions = (
     )
 
 export const widgetDashboardActions = getWidgetDashboardActions(WIDGETS)
+
+/**
+ * Shortcut actions rendered after every core and widget action. They reuse an
+ * existing route (here the GoodDollar Invite rewards tab) instead of adding a page.
+ */
+export const trailingDashboardActions = [
+  {
+    id: "invite-rewards",
+    routeSlug: "gooddollar",
+    searchParams: "tab=invite",
+    label: "Invite rewards",
+    icon: { kind: "system", name: "BsCurrencyDollar" },
+  },
+] as const satisfies readonly DashboardAction[]

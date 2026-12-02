@@ -98,7 +98,7 @@ test("captures the authenticated home balance and responsive action grid", async
   await expect(page.getByText("$124.68")).toBeVisible()
   const walletActions = page.getByTestId("wallet-actions")
   await expect(walletActions).toBeVisible()
-  await expect(walletActions.getByRole("link")).toHaveCount(6)
+  await expect(walletActions.getByRole("link")).toHaveCount(7)
   await expect(walletActions.getByRole("link").first()).toHaveAttribute(
     "href",
     "/en/gooddollar",
@@ -106,6 +106,14 @@ test("captures the authenticated home balance and responsive action grid", async
   await expect(
     walletActions.getByRole("link", { name: "Test Fixture" }),
   ).toHaveAttribute("href", "/en/test-fixture")
+  // The Invite rewards shortcut is always rendered last, after widget actions.
+  await expect(walletActions.getByRole("link").last()).toHaveText(
+    "Invite rewards",
+  )
+  await expect(walletActions.getByRole("link").last()).toHaveAttribute(
+    "href",
+    "/en/gooddollar?tab=invite",
+  )
 
   if (testInfo.project.name === "mobile") {
     const actionsToggle = page.getByTestId("wallet-actions-toggle")
@@ -152,4 +160,38 @@ test("captures the claim verification requirement", async ({
   ).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole("button", { name: "Verify" })).toBeVisible()
   await captureScreenshot(page, testInfo, "claim-requires-verification-en.png")
+})
+
+test("opens the GoodDollar invite rewards tab from the dashboard shortcut", async ({
+  page,
+}, testInfo) => {
+  await preparePage(page, false)
+  await login(page)
+
+  const walletActions = page.getByTestId("wallet-actions")
+  const inviteRewardsLink = walletActions.getByRole("link", {
+    name: "Invite rewards",
+  })
+
+  if (testInfo.project.name === "mobile") {
+    const actionsToggle = page.getByTestId("wallet-actions-toggle")
+    await expect(actionsToggle).toBeVisible()
+    if (!(await inviteRewardsLink.isVisible())) {
+      await actionsToggle.getByRole("button").click()
+    }
+  }
+
+  await expect(inviteRewardsLink).toBeVisible()
+  await inviteRewardsLink.click()
+  await page.waitForURL(/\/en\/gooddollar\?tab=invite/, { timeout: 60_000 })
+
+  // The invite tab is selected, so the claim tab content is not shown.
+  await expect(
+    page.getByRole("button", { name: "Invite Rewards" }),
+  ).toBeVisible({ timeout: 30_000 })
+  await expect(
+    page.getByText(
+      "Before you can start to claim your GoodDollars you first need to pass face verification to whitelist your account.",
+    ),
+  ).toHaveCount(0)
 })
