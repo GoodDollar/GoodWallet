@@ -52,6 +52,7 @@ const da: TypedTranslations = {
     swap: "Swap",
     claim: "Gør krav på",
     walletConnect: "WalletConnect",
+    inviteRewards: "Invitationsbelønninger",
     deposit: "Indbetal",
     crypto: "Krypto",
     news: "Nyheder",

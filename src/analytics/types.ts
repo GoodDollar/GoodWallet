@@ -52,6 +52,7 @@ export enum AnalyticsEventTypes {
   GoodReserveTabSelected = "GoodReserve_Tab_Selected",
   SuperfluidCampaignTabSelected = "SuperfluidCampaign_Tab_Selected",
   StreamingTabSelected = "Streaming_Tab_Selected",
+  InviteRewardsShortcutSelected = "InviteRewards_Shortcut_Selected",
 }
 
 export enum AvailableMethodsNames {
@@ -276,4 +277,7 @@ export type AnalyticsEvent =
     }
   | {
       type: AnalyticsEventTypes.StreamingTabSelected
+    }
+  | {
+      type: AnalyticsEventTypes.InviteRewardsShortcutSelected
     }
