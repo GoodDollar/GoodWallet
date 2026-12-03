@@ -185,13 +185,51 @@ test("opens the GoodDollar invite rewards tab from the dashboard shortcut", asyn
   await inviteRewardsLink.click()
   await page.waitForURL(/\/en\/gooddollar\?tab=invite/, { timeout: 60_000 })
 
-  // The invite tab is selected, so the claim tab content is not shown.
+  // Every tab button is always rendered, so assert the selected state of each tab
+  // instead of mere presence: Invite Rewards is selected and no other tab is.
   await expect(
-    page.getByRole("button", { name: "Invite Rewards" }),
-  ).toBeVisible({ timeout: 30_000 })
+    page.getByRole("tab", { name: "Invite Rewards" }),
+  ).toHaveAttribute("aria-selected", "true", { timeout: 30_000 })
+  await expect(page.getByRole("tab", { name: "Claim" })).toHaveAttribute(
+    "aria-selected",
+    "false",
+  )
+  await expect(page.getByRole("tab", { name: "News" })).toHaveAttribute(
+    "aria-selected",
+    "false",
+  )
   await expect(
     page.getByText(
       "Before you can start to claim your GoodDollars you first need to pass face verification to whitelist your account.",
     ),
   ).toHaveCount(0)
+})
+
+test("selects the invite rewards tab when navigating within the already open GoodDollar page", async ({
+  page,
+}) => {
+  await preparePage(page, false)
+  await login(page)
+
+  await page.getByRole("link", { name: "GoodDollar" }).click()
+  await page.waitForURL(/\/en\/gooddollar$/, { timeout: 60_000 })
+  await expect(page.getByRole("tab", { name: "Claim" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+    { timeout: 30_000 },
+  )
+
+  // Client-side navigation to the same route with a new `tab` query: the page stays
+  // mounted, so the tabs must follow the URL rather than keep their initial selection.
+  await page.evaluate(() =>
+    window.history.pushState(null, "", "/en/gooddollar?tab=invite"),
+  )
+
+  await expect(
+    page.getByRole("tab", { name: "Invite Rewards" }),
+  ).toHaveAttribute("aria-selected", "true", { timeout: 30_000 })
+  await expect(page.getByRole("tab", { name: "Claim" })).toHaveAttribute(
+    "aria-selected",
+    "false",
+  )
 })
