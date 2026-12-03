@@ -6,11 +6,16 @@ import { subscribeKey } from "valtio/utils"
 
 import { config } from "./config"
 import {
+  loadGoogleAnalytics,
+  setGoogleAnalyticsDisabled,
+} from "./src/analytics/googleAnalytics"
+import {
   type TrackingState,
   trackingPreferences,
 } from "./src/stores/trackingPreferencesStore"
 
 let isAmplitudeInit = false
+let isGoogleAnalyticsInit = false
 let isSentryInit = false
 
 const initSentryIdempotent = async (trackingState: TrackingState) => {
@@ -73,11 +78,23 @@ const initAmplitudeIdempotent = async (trackingState: TrackingState) => {
   }).promise.then(flush)
 }
 
+// Google Analytics follows the same "Analytics Tracking" consent as Amplitude.
+const initGoogleAnalyticsIdempotent = (trackingState: TrackingState) => {
+  const { measurementId } = config.googleAnalyticsConfig
+  if (!measurementId) return
+  setGoogleAnalyticsDisabled(measurementId, trackingState !== "allowed")
+  if (trackingState !== "allowed" || isGoogleAnalyticsInit) return
+  isGoogleAnalyticsInit = true
+  loadGoogleAnalytics(measurementId)
+}
+
 initSentryIdempotent(trackingPreferences.Sentry)
 initAmplitudeIdempotent(trackingPreferences.Amplitude)
+initGoogleAnalyticsIdempotent(trackingPreferences.Amplitude)
 
 subscribeKey(trackingPreferences, "Sentry", initSentryIdempotent)
 subscribeKey(trackingPreferences, "Amplitude", initAmplitudeIdempotent)
+subscribeKey(trackingPreferences, "Amplitude", initGoogleAnalyticsIdempotent)
 
 export const onRouterTransitionStart = captureRouterTransitionStart
 export const onRequestError = captureRequestError
