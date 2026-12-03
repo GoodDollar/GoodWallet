@@ -57,6 +57,18 @@ export const Tabs = ({ children, activeTab }: TabsProps) => {
     [tabs, activeTab],
   )
   const [activeTabId, setActiveTabId] = useState(defaultTab.props.tabId)
+
+  // The `activeTab` prop is only the initial selection for useState above. When the
+  // host navigates within the same mounted page (e.g. a shortcut changing `?tab=`),
+  // the prop changes without a remount, so re-select the requested tab here. Adjusting
+  // state during render (instead of an effect) avoids a frame showing the stale tab,
+  // and it does not capture an analytics event because no tab button was clicked.
+  const [syncedActiveTab, setSyncedActiveTab] = useState(activeTab)
+  if (activeTab !== syncedActiveTab) {
+    setSyncedActiveTab(activeTab)
+    setActiveTabId(defaultTab.props.tabId)
+  }
+
   const indexOfSelected = useMemo(
     () => tabs.findIndex((tab) => tab.props.tabId === activeTabId),
     [tabs, activeTabId],
@@ -86,6 +98,8 @@ export const Tabs = ({ children, activeTab }: TabsProps) => {
   return (
     <div className="flex flex-col h-full">
       <div
+        // Tab semantics expose the selected tab to assistive tech and to e2e tests.
+        role="tablist"
         style={{
           width: "100vw",
           maxWidth: "var(--max-content-width)",
@@ -102,6 +116,8 @@ export const Tabs = ({ children, activeTab }: TabsProps) => {
           return (
             <button
               key={tabId}
+              role="tab"
+              aria-selected={activeTabId === tabId}
               className="relative flex-1 py-2 flex justify-center items-center"
               onClick={(e) => {
                 if (disabled) return

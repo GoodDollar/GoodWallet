@@ -54,6 +54,7 @@ const en: TypedTranslations = {
     claim: "Claim",
     gooddollar: "GoodDollar",
     walletConnect: "WalletConnect",
+    inviteRewards: "Invite rewards",
     deposit: "Deposit",
     crypto: "Crypto",
     news: "News",

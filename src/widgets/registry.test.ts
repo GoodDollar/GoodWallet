@@ -6,6 +6,7 @@ import {
   createWidgetRegistry,
   defineWidget,
   getWidgetDashboardActions,
+  trailingDashboardActions,
   WIDGETS,
   widgetDashboardActions,
 } from "./registry"
@@ -130,6 +131,18 @@ describe("widget registry", () => {
       "receive",
       "swap",
       "walletconnect",
+    ])
+  })
+
+  it("exposes the Invite rewards shortcut as a trailing action on the GoodDollar invite tab", () => {
+    expect(trailingDashboardActions).toEqual([
+      {
+        id: "invite-rewards",
+        routeSlug: "gooddollar",
+        searchParams: "tab=invite",
+        label: "Invite rewards",
+        icon: { kind: "system", name: "BsCurrencyDollar" },
+      },
     ])
   })
 
