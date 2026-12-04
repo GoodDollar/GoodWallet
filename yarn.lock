@@ -993,19 +993,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@goodwidget/bridging-widget@npm:0.1.1":
-  version: 0.1.1
-  resolution: "@goodwidget/bridging-widget@npm:0.1.1"
+"@goodwidget/bridging-widget@npm:0.1.2":
+  version: 0.1.2
+  resolution: "@goodwidget/bridging-widget@npm:0.1.2"
   dependencies:
     "@goodsdks/bridging-sdk": "npm:1.0.6"
-    "@goodwidget/core": "npm:0.1.5"
-    "@goodwidget/embed": "npm:0.1.4"
-    "@goodwidget/ui": "npm:0.1.8"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/296109f29ebb2a3163b55894d608ad9b6b0c3250b8c5748416bdc0d248887760b3d7ac5090ff5c101894755c82ad1615ea411494b7c225cde9970f22b928bb24
+  checksum: 10c0/b15757806e0fa266fb89d29dcfd487909d065535ce1f26c822a6028b7cf279758f1c41460bd54f49e3ec46a6ebbe1233970e60d007a9ac0e29a6af6c8479f243
   languageName: node
   linkType: hard
 
@@ -1025,39 +1025,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@goodwidget/core@npm:0.1.4":
-  version: 0.1.4
-  resolution: "@goodwidget/core@npm:0.1.4"
-  dependencies:
-    "@goodwidget/ui": "npm:0.1.4"
-    tamagui: "npm:1.121.0"
-  peerDependencies:
-    react: ">=18.0.0"
-    react-native: ">=0.76.0"
-  peerDependenciesMeta:
-    react-native:
-      optional: true
-  checksum: 10c0/b1993ef4011f79f318715bcc082054235ecca8ca5fd617531d8e80e5f1cd1aa40953e5123db81591954af2d8b731738e6a9c6825d5d5e27ec46d07df524ee25f
-  languageName: node
-  linkType: hard
-
-"@goodwidget/core@npm:0.1.5":
-  version: 0.1.5
-  resolution: "@goodwidget/core@npm:0.1.5"
-  dependencies:
-    "@goodwidget/ui": "npm:0.1.5"
-    tamagui: "npm:1.121.0"
-    viem: "npm:^2.0.0"
-  peerDependencies:
-    react: ">=18.0.0"
-    react-native: ">=0.76.0"
-  peerDependenciesMeta:
-    react-native:
-      optional: true
-  checksum: 10c0/45f3f7d9db15fe008dac5ef07a22979a38877736cb4ccdbf258010c182e9af3ee89d67e6281da8aae4d2fbc2b412fbcc1aebc1173040d6ed8f46341a16a64477
-  languageName: node
-  linkType: hard
-
 "@goodwidget/core@npm:0.1.7":
   version: 0.1.7
   resolution: "@goodwidget/core@npm:0.1.7"
@@ -1072,25 +1039,6 @@ __metadata:
     react-native:
       optional: true
   checksum: 10c0/517bdef3cf7ab7201d39eece8319344c1dd501fa5b4d019a2c38246ead7fdf2015e18b00ae3193f2d45680edd75a88261ff94106779b501cf1e3320562c825f7
-  languageName: node
-  linkType: hard
-
-"@goodwidget/embed@npm:0.1.4":
-  version: 0.1.4
-  resolution: "@goodwidget/embed@npm:0.1.4"
-  dependencies:
-    "@goodwidget/core": "npm:0.1.4"
-    "@goodwidget/ui": "npm:0.1.4"
-    "@r2wc/react-to-web-component": "npm:^2.0.3"
-    "@reown/appkit": "npm:^1.8.22"
-    "@reown/appkit-adapter-wagmi": "npm:^1.8.22"
-    "@tanstack/react-query": "npm:^5.101.2"
-    viem: "npm:^2.0.0"
-    wagmi: "npm:^3.7.1"
-  peerDependencies:
-    react: ">=18.0.0"
-    react-dom: ">=18.0.0"
-  checksum: 10c0/1d6c66804ee2541c180c7311e40dbc462ee0e9928867e50caf9fa48dbf42cbdda37c45f665550b0a592d4c7009ee6515319c9102a29f965d43f724d5c644be57
   languageName: node
   linkType: hard
 
@@ -1113,9 +1061,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@goodwidget/goodreserve-widget@npm:0.1.9":
-  version: 0.1.9
-  resolution: "@goodwidget/goodreserve-widget@npm:0.1.9"
+"@goodwidget/goodreserve-widget@npm:0.1.10":
+  version: 0.1.10
+  resolution: "@goodwidget/goodreserve-widget@npm:0.1.10"
   dependencies:
     "@goodsdks/good-reserve": "npm:^0.1.5"
     "@goodwidget/core": "npm:0.1.7"
@@ -1125,7 +1073,7 @@ __metadata:
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/f7cd6952f403c594c97e65b25a5ba5fdcc82fb2dd52e2f5d4bf68652df541789dea7f51bccb4b2b7df3db8cd58f5a0ee79a6f5940c047e17df8af0ecfa5f5ff2
+  checksum: 10c0/b720da55c408d8e6afcac0602596b898956f9961369c9d568603d446abaedf57517ea7bcd9733983617b0990f644d7c750487069fdfd260da054f3c421611235
   languageName: node
   linkType: hard
 
@@ -1183,81 +1131,6 @@ __metadata:
     react-native-svg:
       optional: true
   checksum: 10c0/3133af68a8d84222f577f44138300bfb0733e442ae28fe1ee119a8d3e532a99e31d88f85cf24d4b5cd0afbd84b99462c06ef0a9af5d9f9902af0ce7550bdd0b8
-  languageName: node
-  linkType: hard
-
-"@goodwidget/ui@npm:0.1.4":
-  version: 0.1.4
-  resolution: "@goodwidget/ui@npm:0.1.4"
-  dependencies:
-    "@tamagui/animations-react-native": "npm:^1.121.0"
-    "@tamagui/core": "npm:1.121.0"
-    "@tamagui/lucide-icons": "npm:1.121.0"
-    "@tamagui/themes": "npm:1.121.0"
-    tamagui: "npm:1.121.0"
-  peerDependencies:
-    "@react-native-clipboard/clipboard": ">=1.14.0"
-    react: ">=18.0.0"
-    react-native: ">=0.76.0"
-    react-native-svg: ">=12"
-  peerDependenciesMeta:
-    "@react-native-clipboard/clipboard":
-      optional: true
-    react-native:
-      optional: true
-    react-native-svg:
-      optional: true
-  checksum: 10c0/72c49ed585adfa5dc04e690e1285082cf3584f941da4752e112bd214d337fa5fd1b14d25d46e83e050b8e1a7451ebb991ccc3f8519b688df7601bdba8311d097
-  languageName: node
-  linkType: hard
-
-"@goodwidget/ui@npm:0.1.5":
-  version: 0.1.5
-  resolution: "@goodwidget/ui@npm:0.1.5"
-  dependencies:
-    "@tamagui/animations-react-native": "npm:^1.121.0"
-    "@tamagui/core": "npm:1.121.0"
-    "@tamagui/lucide-icons": "npm:1.121.0"
-    "@tamagui/themes": "npm:1.121.0"
-    tamagui: "npm:1.121.0"
-  peerDependencies:
-    "@react-native-clipboard/clipboard": ">=1.14.0"
-    react: ">=18.0.0"
-    react-native: ">=0.76.0"
-    react-native-svg: ">=12"
-  peerDependenciesMeta:
-    "@react-native-clipboard/clipboard":
-      optional: true
-    react-native:
-      optional: true
-    react-native-svg:
-      optional: true
-  checksum: 10c0/e4fc4dcb255dc7216b33a10a1742a664ee44206e687a42dab81489715e84c2b2da09428ec3f493ed92fe5516d5c97af7a73359e1d5f323f1aac5a6c16d93ba10
-  languageName: node
-  linkType: hard
-
-"@goodwidget/ui@npm:0.1.8":
-  version: 0.1.8
-  resolution: "@goodwidget/ui@npm:0.1.8"
-  dependencies:
-    "@tamagui/animations-react-native": "npm:^1.121.0"
-    "@tamagui/core": "npm:1.121.0"
-    "@tamagui/lucide-icons": "npm:1.121.0"
-    "@tamagui/themes": "npm:1.121.0"
-    tamagui: "npm:1.121.0"
-  peerDependencies:
-    "@react-native-clipboard/clipboard": ">=1.14.0"
-    react: ">=18.0.0"
-    react-native: ">=0.76.0"
-    react-native-svg: ">=12"
-  peerDependenciesMeta:
-    "@react-native-clipboard/clipboard":
-      optional: true
-    react-native:
-      optional: true
-    react-native-svg:
-      optional: true
-  checksum: 10c0/5f9705c7f685decf7d60683ba12753b98f6dc576a463d1182297d15384d01dc6fe5130dd3f5742aabdb9e3a4aba9008b1a1574412bcaee6a50cad23f4b420c72
   languageName: node
   linkType: hard
 
@@ -10143,10 +10016,10 @@ __metadata:
     "@electric-sql/pglite": "npm:^0.5.3"
     "@gooddollar/goodprotocol": "npm:^2.2.0"
     "@goodwidget/ai-credits-widget": "npm:0.1.18"
-    "@goodwidget/bridging-widget": "npm:0.1.1"
+    "@goodwidget/bridging-widget": "npm:0.1.2"
     "@goodwidget/core": "npm:0.1.7"
     "@goodwidget/embed": "npm:0.1.6"
-    "@goodwidget/goodreserve-widget": "npm:0.1.9"
+    "@goodwidget/goodreserve-widget": "npm:0.1.10"
     "@goodwidget/streaming-widget": "npm:0.1.3"
     "@goodwidget/superfluid-campaign-widget": "npm:0.2.4"
     "@goodwidget/ui": "npm:0.1.10"

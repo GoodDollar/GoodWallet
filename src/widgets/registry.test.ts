@@ -270,7 +270,7 @@ describe("widget registry", () => {
           WIDGETS.find((widget) => widget.widgetId === "goodwidget.bridging"),
         ).toMatchObject({
           routeSlug: "goodbridge",
-          packageVersion: "0.1.1",
+          packageVersion: "0.1.2",
           entry: { tagName: "gw-bridging" },
           providerPolicy: { chainIds: [42220, 1, 122, 50] },
           dashboardVisible: visible,
@@ -293,6 +293,33 @@ describe("widget registry", () => {
     })
   })
 
+  describe("Bridge and Reserve XDC RPC", () => {
+    it.each([
+      [undefined, "https://xdc.public-rpc.com"],
+      [" ", "https://xdc.public-rpc.com"],
+      ["not a URL", "https://xdc.public-rpc.com"],
+      ["https://RPC.XDCRPC.COM./", "https://xdc.public-rpc.com"],
+      [" https://xdc.example.org/rpc ", "https://xdc.example.org/rpc"],
+    ])("uses a single allowed XDC endpoint for %s", async (value, expected) => {
+      vi.stubEnv("NEXT_PUBLIC_XDC_RPC_URL", value)
+      vi.resetModules()
+      try {
+        const { WIDGETS } = await import("./registry")
+        const bridge = WIDGETS.find(
+          (widget) => widget.widgetId === "goodwidget.bridging",
+        )
+        const reserve = WIDGETS.find(
+          (widget) => widget.widgetId === "goodwidget.goodreserve",
+        )
+        expect(bridge?.elementProps?.rpcUrls).toEqual({ 50: [expected] })
+        expect(reserve?.elementProps?.xdcRpcUrl).toBe(expected)
+        expect(bridge?.providerPolicy.chainIds).toContain(50)
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+  })
+
   describe("GoodReserve widget", () => {
     it("is present in the live WIDGETS array with the correct widgetId", () => {
       const goodReserve = WIDGETS.find(
@@ -302,7 +329,7 @@ describe("widget registry", () => {
       expect(goodReserve).toMatchObject({
         widgetId: "goodwidget.goodreserve",
         packageName: "@goodwidget/goodreserve-widget",
-        packageVersion: "0.1.7",
+        packageVersion: "0.1.10",
         routeSlug: "goodreserve",
         entry: { tagName: "gw-goodreserve-widget" },
         providerPolicy: {
