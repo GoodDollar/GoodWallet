@@ -918,6 +918,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@goodsdks/bridging-sdk@npm:1.0.6":
+  version: 1.0.6
+  resolution: "@goodsdks/bridging-sdk@npm:1.0.6"
+  peerDependencies:
+    viem: "*"
+  checksum: 10c0/c38658cbd7f8510a3046db2b174137fd031ffddce3a10f9a3f436130da719a518fcab90f2e19d9158e92f10e181f069532aa88321d08e99e226ec4b19fa93296
+  languageName: node
+  linkType: hard
+
 "@goodsdks/citizen-sdk@npm:1.2.7":
   version: 1.2.7
   resolution: "@goodsdks/citizen-sdk@npm:1.2.7"
@@ -984,6 +993,22 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@goodwidget/bridging-widget@npm:0.1.2":
+  version: 0.1.2
+  resolution: "@goodwidget/bridging-widget@npm:0.1.2"
+  dependencies:
+    "@goodsdks/bridging-sdk": "npm:1.0.6"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
+    viem: "npm:^2.0.0"
+  peerDependencies:
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/b15757806e0fa266fb89d29dcfd487909d065535ce1f26c822a6028b7cf279758f1c41460bd54f49e3ec46a6ebbe1233970e60d007a9ac0e29a6af6c8479f243
+  languageName: node
+  linkType: hard
+
 "@goodwidget/citizen-claim-widget@npm:0.2.3":
   version: 0.2.3
   resolution: "@goodwidget/citizen-claim-widget@npm:0.2.3"
@@ -1036,9 +1061,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@goodwidget/goodreserve-widget@npm:0.1.9":
-  version: 0.1.9
-  resolution: "@goodwidget/goodreserve-widget@npm:0.1.9"
+"@goodwidget/goodreserve-widget@npm:0.1.10":
+  version: 0.1.10
+  resolution: "@goodwidget/goodreserve-widget@npm:0.1.10"
   dependencies:
     "@goodsdks/good-reserve": "npm:^0.1.5"
     "@goodwidget/core": "npm:0.1.7"
@@ -1048,7 +1073,7 @@ __metadata:
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/f7cd6952f403c594c97e65b25a5ba5fdcc82fb2dd52e2f5d4bf68652df541789dea7f51bccb4b2b7df3db8cd58f5a0ee79a6f5940c047e17df8af0ecfa5f5ff2
+  checksum: 10c0/b720da55c408d8e6afcac0602596b898956f9961369c9d568603d446abaedf57517ea7bcd9733983617b0990f644d7c750487069fdfd260da054f3c421611235
   languageName: node
   linkType: hard
 
@@ -9991,9 +10016,10 @@ __metadata:
     "@electric-sql/pglite": "npm:^0.5.3"
     "@gooddollar/goodprotocol": "npm:^2.2.0"
     "@goodwidget/ai-credits-widget": "npm:0.1.18"
+    "@goodwidget/bridging-widget": "npm:0.1.2"
     "@goodwidget/core": "npm:0.1.7"
     "@goodwidget/embed": "npm:0.1.6"
-    "@goodwidget/goodreserve-widget": "npm:0.1.9"
+    "@goodwidget/goodreserve-widget": "npm:0.1.10"
     "@goodwidget/streaming-widget": "npm:0.1.3"
     "@goodwidget/superfluid-campaign-widget": "npm:0.2.4"
     "@goodwidget/ui": "npm:0.1.10"

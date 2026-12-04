@@ -9,6 +9,7 @@ const nextConfig = {
     "@goodwidget/superfluid-campaign-widget",
     "@goodwidget/citizen-claim-widget",
     "@goodwidget/ai-credits-widget",
+    "@goodwidget/bridging-widget",
     "@goodwidget/goodreserve-widget",
     "@goodwidget/streaming-widget",
     "@goodwidget/core",
