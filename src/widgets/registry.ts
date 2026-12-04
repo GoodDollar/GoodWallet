@@ -4,6 +4,7 @@ import type { IconName } from "ui"
 import {
   BASE_CHAIN_ID,
   CELO_CHAIN_ID,
+  ETHEREUM_CHAIN_ID,
   FUSE_CHAIN_ID,
   XDC_CHAIN_ID,
 } from "@/chain/chain-ids"
@@ -252,6 +253,29 @@ const superfluidCampaignWidget = defineWidget({
   },
 })
 
+const goodBridgeWidget = defineWidget({
+  widgetId: "goodwidget.bridging",
+  packageName: "@goodwidget/bridging-widget",
+  packageVersion: "0.1.1",
+  routeSlug: "goodbridge",
+  displayName: "Bridge",
+  description: "Move G$ between supported networks",
+  dashboardVisible: readBooleanEnv(
+    process.env.NEXT_PUBLIC_GOODBRIDGE_WIDGET_DASHBOARD_ENABLED,
+    false,
+  ),
+  icon: { kind: "system", name: "BsLink45Deg" },
+  integrationMode: "web-component",
+  entry: {
+    tagName: "gw-bridging",
+    load: () => import("@goodwidget/bridging-widget/register"),
+  },
+  providerPolicy: {
+    chainIds: [CELO_CHAIN_ID, ETHEREUM_CHAIN_ID, FUSE_CHAIN_ID, XDC_CHAIN_ID],
+    requiredMethods: WIDGET_PROVIDER_METHOD_LIST,
+  },
+})
+
 const goodReserveWidget = defineWidget({
   widgetId: "goodwidget.goodreserve",
   packageName: "@goodwidget/goodreserve-widget",
@@ -310,6 +334,7 @@ export const WIDGETS: readonly RegisteredWidget[] =
         superfluidCampaignWidget,
         aiCreditsWidget,
         goodReserveWidget,
+        goodBridgeWidget,
         streamingWidget,
       ]
 export const widgetRegistry = createWidgetRegistry(WIDGETS)

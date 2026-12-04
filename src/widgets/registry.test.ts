@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { WIDGET_PROVIDER_METHOD_LIST } from "./provider/policy"
 import {
@@ -251,6 +251,45 @@ describe("widget registry", () => {
       expect(aiCredits?.providerPolicy.requiredMethods).toEqual([
         ...WIDGET_PROVIDER_METHOD_LIST,
       ])
+    })
+  })
+
+  describe("Bridge dashboard shortcut", () => {
+    it.each([
+      [undefined, false],
+      ["false", false],
+      ["0", false],
+      ["true", true],
+      ["1", true],
+    ])("handles flag %s and keeps the hosted route", async (value, visible) => {
+      vi.stubEnv("NEXT_PUBLIC_GOODBRIDGE_WIDGET_DASHBOARD_ENABLED", value)
+      vi.resetModules()
+      try {
+        const { WIDGETS, widgetDashboardActions } = await import("./registry")
+        expect(
+          WIDGETS.find((widget) => widget.widgetId === "goodwidget.bridging"),
+        ).toMatchObject({
+          routeSlug: "goodbridge",
+          packageVersion: "0.1.1",
+          entry: { tagName: "gw-bridging" },
+          providerPolicy: { chainIds: [42220, 1, 122, 50] },
+          dashboardVisible: visible,
+        })
+        const action = widgetDashboardActions.find(
+          (entry) => entry.widgetId === "goodwidget.bridging",
+        )
+        if (visible) {
+          expect(action).toMatchObject({
+            label: "Bridge",
+            routeSlug: "goodbridge",
+            icon: { kind: "system", name: "BsLink45Deg" },
+          })
+        } else {
+          expect(action).toBeUndefined()
+        }
+      } finally {
+        vi.unstubAllEnvs()
+      }
     })
   })
 
