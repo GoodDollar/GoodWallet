@@ -66,6 +66,7 @@ describe("loadGoogleAnalytics", () => {
       MEASUREMENT_ID,
       {
         page_location: "https://goodwallet.xyz/wc?utm_source=delta",
+        page_referrer: "",
         allow_google_signals: false,
         allow_ad_personalization_signals: false,
       },
