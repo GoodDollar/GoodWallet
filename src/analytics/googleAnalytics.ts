@@ -53,6 +53,9 @@ export const loadGoogleAnalytics = (measurementId: string) => {
   gaWindow.gtag("js", new Date())
   gaWindow.gtag("config", measurementId, {
     page_location: toAnalyticsPageLocation(window.location.href),
+    page_referrer: document.referrer
+      ? toAnalyticsPageLocation(document.referrer)
+      : "",
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
   })
