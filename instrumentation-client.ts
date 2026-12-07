@@ -34,6 +34,8 @@ const initSentryIdempotent = async (trackingState: TrackingState) => {
     denyUrls: [
       "https://api2.amplitude.com/2/httpapi",
       "https://li.quest/v1/advanced/routes",
+      "https://www.googletagmanager.com",
+      "https://www.google-analytics.com",
     ],
     integrations: [
       breadcrumbsIntegration(),

@@ -16,7 +16,15 @@ const CAMPAIGN_PARAM_PREFIX = "utm_"
  * WalletConnect pairing links (/wc?uri=...), invite codes and GoodID results.
  */
 export const toAnalyticsPageLocation = (href: string): string => {
-  const url = new URL(href)
+  let url: URL
+  try {
+    url = new URL(href)
+  } catch {
+    return ""
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return ""
+  }
   const campaignParams = new URLSearchParams()
   for (const [key, value] of url.searchParams) {
     if (key.startsWith(CAMPAIGN_PARAM_PREFIX)) {
@@ -50,12 +58,19 @@ export const loadGoogleAnalytics = (measurementId: string) => {
     dataLayer.push(arguments)
   }
 
+  const pageLocation = toAnalyticsPageLocation(window.location.href)
+  const pageReferrer = document.referrer
+    ? toAnalyticsPageLocation(document.referrer)
+    : ""
+
   gaWindow.gtag("js", new Date())
+  gaWindow.gtag("set", {
+    page_location: pageLocation,
+    page_referrer: pageReferrer,
+  })
   gaWindow.gtag("config", measurementId, {
-    page_location: toAnalyticsPageLocation(window.location.href),
-    page_referrer: document.referrer
-      ? toAnalyticsPageLocation(document.referrer)
-      : "",
+    page_location: pageLocation,
+    page_referrer: pageReferrer,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
   })
