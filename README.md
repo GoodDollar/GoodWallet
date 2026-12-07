@@ -17,7 +17,7 @@ GoodWallet V2 is a multi-chain, multi-protocol crypto wallet built on Next.js 16
 - **Authentication**
   Web3Auth/Torus (Google, Facebook, Private Key) and Auth0 passwordless
 - **Monitoring & Analytics**
-  Sentry for error tracking, Amplitude for user analytics
+  Sentry for error tracking, Amplitude for user analytics, Google Analytics for page views and sanitized client-side events. Amplitude and Google Analytics both follow the "Analytics Tracking" consent
 
 ## 3. Technical Stack
 
@@ -33,7 +33,7 @@ GoodWallet V2 is a multi-chain, multi-protocol crypto wallet built on Next.js 16
 - **Multi-chain Data**: Alchemy, Tatum
 - **Connectivity**: WalletConnect v2 via Reown WalletKit
 - **Authentication**: Web3Auth/Torus social logins, Auth0 passwordless (hCaptcha)
-- **Analytics**: Sentry, Amplitude
+- **Analytics**: Sentry, Amplitude, Google Analytics
 
 ## 5. Components & Architecture
 
