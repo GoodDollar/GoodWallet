@@ -1,5 +1,9 @@
-// Google Analytics: one page_view when the wallet opens, after the user allowed analytics tracking.
-// GA works out country and city from the hit itself; no wallet address or user id is sent.
+// Google Analytics: sends initial page_view and sanitized client-side wallet events
+// after the user allows analytics tracking. No wallet address or user id is sent.
+
+import { config } from "../../config"
+import { trackingPreferences } from "../stores/trackingPreferencesStore"
+import { type AnalyticsEvent, AnalyticsEventTypes } from "./types"
 
 type Gtag = (...args: unknown[]) => void
 
@@ -9,6 +13,80 @@ type GoogleAnalyticsWindow = Window & {
 }
 
 const CAMPAIGN_PARAM_PREFIX = "utm_"
+const MAX_GA_EVENT_NAME_LENGTH = 40
+const MAX_GA_PARAM_VALUE_LENGTH = 100
+
+// GA4 drops event names longer than 40 characters.
+const GA_EVENT_NAME_OVERRIDES: Partial<Record<AnalyticsEventTypes, string>> = {
+  [AnalyticsEventTypes.GoodDollarOneTimeRewardClaimSucceeded]:
+    "GoodDollar_OneTime_Reward_Claim_Success",
+}
+
+// Event properties that contain wallet addresses, raw QR payloads, or tx data
+// and must not be sent to Google Analytics.
+const GA_STRIPPED_PARAM_KEYS = new Set([
+  "address",
+  "data",
+  "txHash",
+  "txSerialized",
+])
+
+const GA_URL_PARAM_KEYS = new Set(["url"])
+
+export const toAnalyticsEventName = (type: AnalyticsEventTypes): string => {
+  const mapped = GA_EVENT_NAME_OVERRIDES[type] ?? type
+  return mapped.slice(0, MAX_GA_EVENT_NAME_LENGTH)
+}
+
+const truncateParamValue = (value: string): string =>
+  value.length > MAX_GA_PARAM_VALUE_LENGTH
+    ? value.slice(0, MAX_GA_PARAM_VALUE_LENGTH)
+    : value
+
+export const toAnalyticsEventParams = (
+  event: AnalyticsEvent,
+  pageLocation: string,
+): Record<string, string | number | boolean> => {
+  const params: Record<string, string | number | boolean> = {
+    page_location: pageLocation,
+  }
+
+  for (const [key, value] of Object.entries(event)) {
+    if (key === "type" || value === undefined || value === null) continue
+    if (GA_STRIPPED_PARAM_KEYS.has(key)) continue
+
+    if (typeof value === "string") {
+      const sanitized = GA_URL_PARAM_KEYS.has(key)
+        ? toAnalyticsPageLocation(value)
+        : value
+      if (sanitized !== "") {
+        params[key] = truncateParamValue(sanitized)
+      }
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      params[key] = value
+    } else if (Array.isArray(value)) {
+      params[key] = truncateParamValue(value.map(String).join(","))
+    }
+  }
+
+  return params
+}
+
+export const trackGoogleAnalyticsEvent = (event: AnalyticsEvent) => {
+  if (typeof window === "undefined") return
+  if (!config.googleAnalyticsConfig.measurementId) return
+  if (trackingPreferences.Amplitude !== "allowed") return
+
+  const gaWindow = window as GoogleAnalyticsWindow
+  if (typeof gaWindow.gtag !== "function") return
+
+  const eventName = toAnalyticsEventName(event.type)
+  const params = toAnalyticsEventParams(
+    event,
+    toAnalyticsPageLocation(window.location.href),
+  )
+  gaWindow.gtag("event", eventName, params)
+}
 
 /**
  * The page address sent to GA: origin and path, plus campaign (utm_*) tags only.
