@@ -5,6 +5,7 @@ import type { Addresses } from "@/login"
 import { trackingPreferences } from "@/stores/trackingPreferencesStore"
 import type { Tokens } from "@/tokens/types"
 
+import { trackGoogleAnalyticsEvent } from "./googleAnalytics"
 import type { AnalyticsEvent } from "./types"
 
 export const identifyUser = async (addresses: Addresses) => {
@@ -25,6 +26,8 @@ export const identifyUser = async (addresses: Addresses) => {
 
 export const captureEvent = async (event: AnalyticsEvent) => {
   if (trackingPreferences.Amplitude === "denied") return
+
+  trackGoogleAnalyticsEvent(event)
 
   const { track } = await import("@amplitude/analytics-browser")
   const { type, ...rest } = event
