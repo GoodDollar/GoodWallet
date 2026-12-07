@@ -4,9 +4,11 @@ import type { IconName } from "ui"
 import {
   BASE_CHAIN_ID,
   CELO_CHAIN_ID,
+  ETHEREUM_CHAIN_ID,
   FUSE_CHAIN_ID,
   XDC_CHAIN_ID,
 } from "@/chain/chain-ids"
+import { DEFAULT_XDC_RPC_URL } from "@/chain/rpc-defaults"
 
 import type { ReactWidgetLoader, WebComponentWidgetLoader } from "./hostTypes"
 import {
@@ -252,10 +254,59 @@ const superfluidCampaignWidget = defineWidget({
   },
 })
 
+const getWidgetXdcRpcUrl = (configured: string | undefined) => {
+  const url = configured?.trim()
+  if (url) {
+    try {
+      const { hostname, protocol } = new URL(url)
+      // Do not put the rate-limited XDC endpoint back into either widget.
+      if (
+        (protocol === "https:" || protocol === "http:") &&
+        hostname.replace(/\.$/, "") !== "rpc.xdcrpc.com"
+      ) {
+        return url
+      }
+    } catch {
+      // An invalid override must not re-enable widget defaults.
+    }
+  }
+  return DEFAULT_XDC_RPC_URL
+}
+
+const goodBridgeWidget = defineWidget({
+  widgetId: "goodwidget.bridging",
+  packageName: "@goodwidget/bridging-widget",
+  packageVersion: "0.1.2",
+  routeSlug: "goodbridge",
+  displayName: "Bridge",
+  description: "Move G$ between supported networks",
+  dashboardVisible: readBooleanEnv(
+    process.env.NEXT_PUBLIC_GOODBRIDGE_WIDGET_DASHBOARD_ENABLED,
+    false,
+  ),
+  icon: { kind: "system", name: "BsLink45Deg" },
+  integrationMode: "web-component",
+  entry: {
+    tagName: "gw-bridging",
+    load: () => import("@goodwidget/bridging-widget/register"),
+  },
+  providerPolicy: {
+    chainIds: [CELO_CHAIN_ID, ETHEREUM_CHAIN_ID, FUSE_CHAIN_ID, XDC_CHAIN_ID],
+    requiredMethods: WIDGET_PROVIDER_METHOD_LIST,
+  },
+  elementProps: {
+    // Bridge has its own public clients, separate from the wallet signer.
+    // An explicit XDC list replaces (rather than appends to) Bridge's defaults.
+    rpcUrls: {
+      [XDC_CHAIN_ID]: [getWidgetXdcRpcUrl(process.env.NEXT_PUBLIC_XDC_RPC_URL)],
+    },
+  },
+})
+
 const goodReserveWidget = defineWidget({
   widgetId: "goodwidget.goodreserve",
   packageName: "@goodwidget/goodreserve-widget",
-  packageVersion: "0.1.7",
+  packageVersion: "0.1.10",
   routeSlug: "goodreserve",
   displayName: "GoodReserve",
   description: "Buy and sell G$ through the GoodDollar reserve",
@@ -272,6 +323,9 @@ const goodReserveWidget = defineWidget({
   providerPolicy: {
     chainIds: [CELO_CHAIN_ID, XDC_CHAIN_ID],
     requiredMethods: WIDGET_PROVIDER_METHOD_LIST,
+  },
+  elementProps: {
+    xdcRpcUrl: getWidgetXdcRpcUrl(process.env.NEXT_PUBLIC_XDC_RPC_URL),
   },
 })
 
@@ -310,6 +364,7 @@ export const WIDGETS: readonly RegisteredWidget[] =
         superfluidCampaignWidget,
         aiCreditsWidget,
         goodReserveWidget,
+        goodBridgeWidget,
         streamingWidget,
       ]
 export const widgetRegistry = createWidgetRegistry(WIDGETS)
