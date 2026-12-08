@@ -1,5 +1,5 @@
 .aboveWidgets {
-  z-index: 1100;
+  --wallet-dialog-z-index: 1100;
 }
 
 .dialogContainer {

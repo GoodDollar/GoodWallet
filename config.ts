@@ -184,6 +184,10 @@ const amplitudeConfig = {
   apiKey: process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY,
 }
 
+const googleAnalyticsConfig = {
+  measurementId: process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID,
+}
+
 type VercelConfig = {
   commitSha: string | undefined
 }
@@ -225,6 +229,7 @@ export const config = Object.freeze({
   g$claim,
   sentryConfig,
   amplitudeConfig,
+  googleAnalyticsConfig,
   solanaRpcsUrls,
   primayInviteChainId,
   xrpRpcUrls,
