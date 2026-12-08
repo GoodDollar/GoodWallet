@@ -4,7 +4,7 @@
   background-color: var(--token-bg-overlay);
   position: fixed;
   top: 0;
-  z-index: 100;
+  z-index: var(--wallet-dialog-z-index, 100);
   display: flex;
   align-items: center;
   max-width: 768px;
