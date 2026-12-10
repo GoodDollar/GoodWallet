@@ -20,7 +20,7 @@ import {
   BIP122_SIGNING_METHODS,
   BIP122_TESTNET_CAIP2,
 } from "../data/BIP122Data"
-import { EIP155_CHAINS } from "../data/EIP155Data"
+import { EIP155_CHAINS, EIP155_SIGNING_METHODS } from "../data/EIP155Data"
 import { EIP5792_METHODS } from "../data/EIP5792Data"
 import { SOLANA_SIGNING_METHODS } from "../data/SolanaData"
 import { openWalletConnectDialog } from "../store/walletConnectDialogStore"
@@ -277,11 +277,14 @@ export const setupListeners = (
     let responseStatus: "accepted" | "rejected" | "error" = "accepted"
 
     try {
-      const { signer, assertActive } = getSignerScope()
-      const assertRequestActive = () => {
-        assertActive()
+      const { signer, isActive } = getSignerScope()
+      const isRequestActive = () => {
+        if (!isActive()) return false
         const session = walletConnectInstance.getActiveSessions()[topic]
-        if (!session || !isSessionCompatibleWithSigner(session, signer)) {
+        return !!session && isSessionCompatibleWithSigner(session, signer)
+      }
+      const assertRequestActive = () => {
+        if (!isRequestActive()) {
           throw new Error(getSdkError("USER_DISCONNECTED").message)
         }
       }
@@ -341,6 +344,24 @@ export const setupListeners = (
           )
           break
         }
+      }
+
+      // A prompt can finish after revocation. Don't release its signature,
+      // but preserve successful broadcast results so dApps don't retry them.
+      const broadcastsTransaction =
+        request.method === EIP155_SIGNING_METHODS.ETH_SEND_TRANSACTION ||
+        request.method === BIP122_SIGNING_METHODS.BIP122_SEND_TRANSACTION
+      if (
+        response &&
+        "result" in response &&
+        !broadcastsTransaction &&
+        !isRequestActive()
+      ) {
+        responseStatus = "error"
+        response = formatJsonRpcError(
+          requestEvent.id,
+          getSdkError("USER_DISCONNECTED").message,
+        )
       }
     } catch (error) {
       responseStatus = "error"

@@ -1,3 +1,4 @@
+import { formatJsonRpcResult } from "@json-rpc-tools/utils"
 import { getSdkError } from "@walletconnect/utils"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -43,6 +44,11 @@ vi.mock("./EIP5792RequestHandlerUtil", () => ({
   approveEIP5792Request: vi.fn(),
 }))
 
+vi.mock("ethers-utils", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("ethers-utils")>()),
+  getEthersProvider: () => ({}),
+}))
+
 vi.mock("@/chain/provider/provider", () => ({
   getChainProvider: vi.fn(),
 }))
@@ -66,9 +72,14 @@ vi.mock("@/utils/reownAppKitWrapper", () => ({
 import type { ISigner } from "@/login/types"
 
 import {
+  BIP122_MAINNET_CAIP2,
+  BIP122_SIGNING_METHODS,
+} from "../data/BIP122Data"
+import {
   clearPendingLogoutCleanup,
   disconnectAllWalletConnectSessions,
 } from "../store/walletConnectLogout"
+import { approveBIP122Request } from "./BIP122RequestHandlerUtil"
 import { setupListeners } from "./RequestHandler"
 
 type MockWalletKit = {
@@ -77,7 +88,7 @@ type MockWalletKit = {
   rejectSession: ReturnType<typeof vi.fn>
   approveSession: ReturnType<typeof vi.fn>
   respondSessionRequest: ReturnType<typeof vi.fn>
-  getActiveSessions: ReturnType<typeof vi.fn>
+  getActiveSessions: ReturnType<typeof vi.fn<() => Record<string, unknown>>>
   engine: {
     signClient: {
       formatAuthMessage: ReturnType<typeof vi.fn>
@@ -385,7 +396,7 @@ describe("RequestHandler - Session Proposal", () => {
     "eth_signTypedData_v4",
   ]
 
-  const signingRequest = (method: string, address: string) => {
+  const evmRequest = (method: string, params: unknown[]) => {
     const topic = "signing-topic"
     mockWalletKit.getActiveSessions.mockReturnValue({
       [topic]: {
@@ -399,22 +410,23 @@ describe("RequestHandler - Session Proposal", () => {
         },
       },
     })
-    const typedData = JSON.stringify({ domain: {}, types: {}, message: {} })
     return {
       id: 333,
       topic,
       params: {
         chainId: "eip155:1",
-        request: {
-          method,
-          params:
-            method === "personal_sign"
-              ? ["0x6869", address]
-              : [address, typedData],
-        },
+        request: { method, params },
       },
     }
   }
+
+  const signingRequest = (method: string, address: string) =>
+    evmRequest(
+      method,
+      method === "personal_sign"
+        ? ["0x6869", address]
+        : [address, JSON.stringify({ domain: {}, types: {}, message: {} })],
+    )
 
   it.each(
     signingMethods,
@@ -506,6 +518,111 @@ describe("RequestHandler - Session Proposal", () => {
           message: getSdkError("USER_DISCONNECTED").message,
         }),
       }),
+    })
+  })
+
+  it.each(
+    signingMethods,
+  )("rejects a late %s result after logout even if the topic is still listed", async (method) => {
+    const request = signingRequest(method, mockSigner.EVM.address)
+    const sign =
+      method === "personal_sign"
+        ? mockSigner.EVM.signMessage
+        : mockSigner.EVM.signTypedData
+    mockOpenDialog.mockResolvedValueOnce("accepted")
+    vi.mocked(sign).mockImplementationOnce(async () => {
+      await disconnectAllWalletConnectSessions()
+      return "0xmock-signature"
+    })
+
+    await listeners.session_request(request)
+
+    expect(mockOpenDialog).toHaveBeenCalledTimes(1)
+    expect(mockWalletKit.getActiveSessions()[request.topic]).toBeDefined()
+    expect(mockRespondSessionRequest).toHaveBeenCalledExactlyOnceWith({
+      topic: request.topic,
+      response: {
+        id: request.id,
+        jsonrpc: "2.0",
+        error: expect.objectContaining({
+          message: getSdkError("USER_DISCONNECTED").message,
+        }),
+      },
+    })
+  })
+
+  it("rejects a late signature if its topic was removed without changing signers", async () => {
+    const request = signingRequest("personal_sign", mockSigner.EVM.address)
+    mockOpenDialog.mockResolvedValueOnce("accepted")
+    vi.mocked(mockSigner.EVM.signMessage).mockImplementationOnce(async () => {
+      mockWalletKit.getActiveSessions.mockReturnValue({})
+      return "0xmock-signature"
+    })
+
+    await listeners.session_request(request)
+
+    expect(mockRespondSessionRequest).toHaveBeenCalledExactlyOnceWith({
+      topic: request.topic,
+      response: {
+        id: request.id,
+        jsonrpc: "2.0",
+        error: expect.objectContaining({
+          message: getSdkError("USER_DISCONNECTED").message,
+        }),
+      },
+    })
+  })
+
+  it("keeps the hash of an already-submitted EVM transaction after logout", async () => {
+    const request = evmRequest("eth_sendTransaction", [
+      { to: mockSigner.EVM.address },
+    ])
+    mockOpenDialog.mockResolvedValueOnce("accepted")
+    mockSigner.EVM.submitTransaction = vi.fn(async () => {
+      await disconnectAllWalletConnectSessions()
+      return "0xmock-hash"
+    })
+
+    await listeners.session_request(request)
+
+    expect(mockRespondSessionRequest).toHaveBeenCalledExactlyOnceWith({
+      topic: request.topic,
+      response: formatJsonRpcResult(request.id, "0xmock-hash"),
+    })
+  })
+
+  it("keeps the ID of an already-broadcast Bitcoin transfer after logout", async () => {
+    const address = "mock-btc-address"
+    const topic = "btc-topic"
+    const chainId = BIP122_MAINNET_CAIP2
+    const method = BIP122_SIGNING_METHODS.BIP122_SEND_TRANSACTION
+    const id = 334
+    mockSigner.EVM.submitTransaction = undefined
+    mockSigner.BTC = { address, publicKey: "mock-key", signPsbt: vi.fn() }
+    mockWalletKit.getActiveSessions.mockReturnValue({
+      [topic]: {
+        topic,
+        namespaces: {
+          bip122: { accounts: [`${chainId}:${address}`], methods: [method] },
+        },
+      },
+    })
+    mockOpenDialog.mockResolvedValueOnce("accepted")
+    const response = formatJsonRpcResult(id, { txId: "mock-tx-id" })
+    vi.mocked(approveBIP122Request).mockImplementationOnce(async () => {
+      await disconnectAllWalletConnectSessions()
+      return response
+    })
+
+    await listeners.session_request({
+      id,
+      topic,
+      params: { chainId, request: { method, params: {} } },
+    })
+
+    expect(mockRespondSessionRequest).toHaveBeenCalledExactlyOnceWith({
+      topic,
+      response,
     })
   })
 
