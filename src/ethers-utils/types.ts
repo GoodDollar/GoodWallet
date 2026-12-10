@@ -33,6 +33,13 @@ export type BroadcastResult = {
   originalTxResponse?: TransactionResponse
 }
 
+export type VerifiedWalletSubmission = {
+  hash: string
+  chainId: number
+  from: string
+  nonce: number
+}
+
 export type RpcUrls = Record<string, string>
 export type VercelStorage = {
   baseUrl: string

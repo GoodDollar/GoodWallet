@@ -34,6 +34,7 @@ import type {
   BroadcastRequest,
   BroadcastResult,
   EncodedMethod,
+  VerifiedWalletSubmission,
 } from "./types"
 
 export { formatUnits }
@@ -60,6 +61,7 @@ export class UnconfirmedTransactionError extends Error {
   constructor(
     readonly hash: string,
     cause?: unknown,
+    readonly verifiedSubmission?: VerifiedWalletSubmission,
   ) {
     super(`Transaction ${hash} was submitted but is unconfirmed`, { cause })
     this.name = "UnconfirmedTransactionError"
@@ -71,7 +73,10 @@ const getSubmittedTransaction = async (
   hash: string,
   from: string,
   chainId: number,
-): Promise<TransactionResponse> => {
+): Promise<{
+  txResponse: TransactionResponse
+  verifiedSubmission: VerifiedWalletSubmission
+}> => {
   let lastError: unknown
   for (let attempt = 0; attempt < SUBMITTED_TX_MAX_ATTEMPTS; attempt++) {
     try {
@@ -82,8 +87,17 @@ const getSubmittedTransaction = async (
         txResponse.chainId === BigInt(chainId) &&
         Number.isSafeInteger(txResponse.nonce) &&
         txResponse.nonce >= 0
-      )
-        return txResponse
+      ) {
+        return {
+          txResponse,
+          verifiedSubmission: {
+            hash: txResponse.hash,
+            chainId,
+            from: txResponse.from,
+            nonce: txResponse.nonce,
+          },
+        }
+      }
     } catch (error) {
       lastError = error
     }
@@ -108,20 +122,21 @@ const submitWithWallet = async (
     from: signer.address,
     gasLimit,
   })
-  return { hash, provider, startBlock }
-}
-
-const waitForWalletOutcome = async (
-  { hash, provider, startBlock }: Awaited<ReturnType<typeof submitWithWallet>>,
-  broadcastRequest: BroadcastRequest,
-  signer: EVMSigner,
-) => {
-  const txResponse = await getSubmittedTransaction(
+  const txInfo = getSubmittedTransaction(
     provider,
     hash,
     signer.address,
     broadcastRequest.chainId,
   )
+  return { hash, startBlock, txInfo }
+}
+
+const waitForWalletOutcome = async (
+  { hash, startBlock, txInfo }: Awaited<ReturnType<typeof submitWithWallet>>,
+  broadcastRequest: BroadcastRequest,
+  signer: EVMSigner,
+) => {
+  const { txResponse, verifiedSubmission } = await txInfo
   try {
     const outcome = await waitForMinedStatus(
       txResponse,
@@ -133,9 +148,9 @@ const waitForWalletOutcome = async (
       return { ...outcome, txResponse, txReceipt: outcome.txReceipt }
   } catch (error) {
     if (isConfirmedTxFailure(error)) throw error
-    throw new UnconfirmedTransactionError(hash, error)
+    throw new UnconfirmedTransactionError(hash, error, verifiedSubmission)
   }
-  throw new UnconfirmedTransactionError(hash)
+  throw new UnconfirmedTransactionError(hash, undefined, verifiedSubmission)
 }
 
 export const sendTx = async (
@@ -147,6 +162,7 @@ export const sendTx = async (
 ): Promise<{
   hash: string
   trxMinedPromise: Promise<TransactionReceipt | null>
+  verifiedSubmissionPromise?: Promise<VerifiedWalletSubmission | undefined>
 }> => {
   if (signer.submitTransaction) {
     const submitted = await submitWithWallet(
@@ -160,7 +176,11 @@ export const sendTx = async (
       broadcastRequest,
       signer,
     ).then(({ txReceipt }) => txReceipt)
-    return { hash: submitted.hash, trxMinedPromise }
+    const verifiedSubmissionPromise = submitted.txInfo.then(
+      ({ verifiedSubmission }) => verifiedSubmission,
+      () => undefined, // No evidence when the original lookup expires.
+    )
+    return { hash: submitted.hash, trxMinedPromise, verifiedSubmissionPromise }
   }
 
   const from = signer.address

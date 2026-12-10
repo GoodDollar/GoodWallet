@@ -521,6 +521,7 @@ function ClaimViewContent() {
                   hash: e.hash,
                   chainId,
                   status: "submitted-unconfirmed",
+                  verifiedSubmission: e.verifiedSubmission,
                   method: TYPE_TO_METHOD_MAP[type],
                   from: tokenAddress,
                   to: evmAddress,

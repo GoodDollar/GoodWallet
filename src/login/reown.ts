@@ -4,6 +4,7 @@ import { Lock } from "async-await-mutex-lock"
 import {
   BrowserProvider,
   type Eip1193Provider,
+  type JsonRpcSigner,
   type TransactionRequest,
 } from "ethers"
 
@@ -13,6 +14,7 @@ import { AVAILABLE_EVM_CHAINS } from "@/chain/chains"
 import type { Chain } from "@/chain/types"
 import { config } from "@/config"
 
+import { sessionState } from "./context/SessionContext/state"
 import type { ISignerSession } from "./types"
 
 type GetReownSessionOptions = {
@@ -215,7 +217,11 @@ const connectAddress = async (appKit: AppKit, interactive: boolean) => {
 const isSameAddress = (a?: string, b?: string) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
-const getWalletSigner = async (appKit: AppKit, address: string) => {
+const getWalletSigner = async (
+  appKit: AppKit,
+  address: string,
+  assertSessionActive: () => void,
+) => {
   if (!isSameAddress(appKit.getAddress("eip155"), address)) {
     throw new Error("Connected wallet account changed. Please reconnect.")
   }
@@ -224,7 +230,21 @@ const getWalletSigner = async (appKit: AppKit, address: string) => {
     throw new Error("Connected provider not available")
   }
   // A fresh provider avoids ethers "network changed" errors after switching.
-  return await new BrowserProvider(walletProvider, "any").getSigner(address)
+  return await new BrowserProvider(
+    {
+      request(args) {
+        // Ethers can await gas estimates or other preparation before sending.
+        if (
+          walletSigningMethods.has(args.method) ||
+          args.method === "eth_requestAccounts"
+        ) {
+          assertSessionActive()
+        }
+        return walletProvider.request(args)
+      },
+    },
+    "any",
+  ).getSigner(address)
 }
 
 const ensureChain = async (
@@ -242,26 +262,6 @@ const ensureChain = async (
   await appKit.switchNetwork(toAppKitNetwork(chain), { throwOnFailure: true })
   if (Number(appKit.getChainId()) !== targetChainId) {
     throw new Error(`Please switch your wallet to ${chain.name}`)
-  }
-}
-
-const submitTransaction = async (
-  appKit: AppKit,
-  address: string,
-  tx: TransactionRequest,
-): Promise<string> => {
-  // Hold the chain-operation lock for the entire switch → submit sequence to
-  // prevent a concurrent operation from switching chains between this check and
-  // the actual send.
-  await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
-  try {
-    await ensureChain(appKit, tx.chainId)
-    const signer = await getWalletSigner(appKit, address)
-    // The wallet owns nonce and fee selection for transactions it submits.
-    const { nonce: _nonce, ...request } = tx
-    return await signer.sendUncheckedTransaction(request)
-  } finally {
-    chainOpLock.release(CHAIN_OP_LOCK_KEY)
   }
 }
 
@@ -286,7 +286,37 @@ export const getReownSession = async (
     throw new Error("Connected provider not available")
   }
 
-  return {
+  const assertSessionActive = () => {
+    if (sessionState.session !== session) {
+      throw new Error("GoodWallet session changed. Please reconnect.")
+    }
+  }
+
+  const withWalletSigner = async <T>(
+    run: (signer: JsonRpcSigner) => Promise<T>,
+    chainId?: TransactionRequest["chainId"],
+  ): Promise<T> => {
+    // Hold the lock through the full switch → sign/submit sequence.
+    await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
+    try {
+      assertSessionActive()
+      if (chainId != null) {
+        await ensureChain(appKit, chainId)
+        assertSessionActive()
+      }
+      const signer = await getWalletSigner(
+        appKit,
+        connectedAddress,
+        assertSessionActive,
+      )
+      assertSessionActive()
+      return await run(signer)
+    } finally {
+      chainOpLock.release(CHAIN_OP_LOCK_KEY)
+    }
+  }
+
+  const session: ISignerSession = {
     type: "REOWN",
     sessionOrigin,
     authProvider,
@@ -295,41 +325,31 @@ export const getReownSession = async (
     signer: {
       EVM: {
         address: connectedAddress,
-        signMessage: async (message) => {
-          await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
-          try {
-            return await (
-              await getWalletSigner(appKit, connectedAddress)
-            ).signMessage(message)
-          } finally {
-            chainOpLock.release(CHAIN_OP_LOCK_KEY)
-          }
-        },
-        signTypedData: async (domain, types, value) => {
-          // Hold the lock for the entire switch → sign sequence.
-          await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
-          try {
-            await ensureChain(appKit, domain.chainId)
-            return await (
-              await getWalletSigner(appKit, connectedAddress)
-            ).signTypedData(domain, types, value)
-          } finally {
-            chainOpLock.release(CHAIN_OP_LOCK_KEY)
-          }
-        },
+        signMessage: (message) =>
+          withWalletSigner((signer) => signer.signMessage(message)),
+        signTypedData: (domain, types, value) =>
+          withWalletSigner(
+            (signer) => signer.signTypedData(domain, types, value),
+            domain.chainId,
+          ),
         signTransaction: async () => {
           throw new Error("Connected wallets cannot sign raw transactions")
         },
-        submitTransaction: (tx) =>
-          submitTransaction(appKit, connectedAddress, tx),
+        submitTransaction: ({ nonce: _nonce, ...request }) =>
+          // The wallet owns nonce and fee selection for transactions it submits.
+          withWalletSigner(
+            (signer) => signer.sendUncheckedTransaction(request),
+            request.chainId,
+          ),
       },
     },
   }
+  return session
 }
 
-// The wallet RPCs LiFi can use to sign or broadcast, including approvals,
+// Wallet RPCs that can sign or broadcast, including LI.FI approvals,
 // permits, batches, and viem's wallet_sendTransaction fallback.
-const swapSigningMethods = new Set([
+const walletSigningMethods = new Set([
   "eth_sendTransaction",
   "wallet_sendTransaction",
   "wallet_sendCalls",
@@ -374,7 +394,7 @@ export const getReownEip1193Provider = async (
 
   const provider: Eip1193Provider = {
     async request(args) {
-      if (swapSigningMethods.has(args.method)) {
+      if (walletSigningMethods.has(args.method)) {
         await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
         try {
           assertSessionActive()

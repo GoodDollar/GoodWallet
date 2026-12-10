@@ -1,6 +1,7 @@
+import { ref } from "valtio"
 import { createWalletClient, custom } from "viem"
 import { celo } from "viem/chains"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const {
   mockSubscribeAccount,
@@ -62,6 +63,7 @@ vi.mock("@/config", () => ({
   },
 }))
 
+import { sessionState } from "./context/SessionContext/state"
 import {
   getReownEip1193Provider,
   getReownSession,
@@ -70,6 +72,14 @@ import {
 
 describe("reown - coordinated switching and account monitoring", () => {
   const address = "0x1111111111111111111111111111111111111111"
+  const activateSession = async () => {
+    const session = await getReownSession("direct", "existing_wallet", {
+      interactive: false,
+      expectedAddress: address,
+    })
+    sessionState.session = ref(session)
+    return session
+  }
 
   beforeEach(() => {
     vi.resetAllMocks()
@@ -81,6 +91,12 @@ describe("reown - coordinated switching and account monitoring", () => {
       request: vi.fn(),
     })
     mockGetChainId.mockReturnValue(42220)
+  })
+
+  afterEach(() => {
+    sessionState.session = null
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   describe("watchReownAccount", () => {
@@ -179,9 +195,7 @@ describe("reown - coordinated switching and account monitoring", () => {
         return "0xswaphash"
       })
       mockGetProvider.mockReturnValue({ request: walletRequest })
-      const session = await getReownSession("direct", "existing_wallet", {
-        interactive: false,
-      })
+      const session = await activateSession()
       const { BrowserProvider } = await import("ethers")
       vi.spyOn(BrowserProvider.prototype, "getSigner").mockResolvedValue({
         signTypedData: vi.fn(async () => {
@@ -233,10 +247,7 @@ describe("reown - coordinated switching and account monitoring", () => {
     })
 
     it("releases the queue when a chain switch fails so subsequent operations can proceed", async () => {
-      const session = await getReownSession("direct", "existing_wallet", {
-        interactive: false,
-        expectedAddress: address,
-      })
+      const session = await activateSession()
 
       // First call: switch to Fuse (122), but user rejects switch
       mockSwitchNetwork.mockRejectedValueOnce(
@@ -277,10 +288,7 @@ describe("reown - coordinated switching and account monitoring", () => {
     })
 
     it("serializes signMessage so it cannot interleave with an in-progress submitTransaction", async () => {
-      const session = await getReownSession("direct", "existing_wallet", {
-        interactive: false,
-        expectedAddress: address,
-      })
+      const session = await activateSession()
 
       const executionOrder: string[] = []
       let resolveSubmit: () => void = () => {}
@@ -343,9 +351,7 @@ describe("reown - coordinated switching and account monitoring", () => {
       mockGetAddress.mockReturnValue(address)
       mockGetProvider.mockReturnValue({ request: vi.fn() })
 
-      const session = await getReownSession("http://localhost", "reown", {
-        interactive: false,
-      })
+      const session = await activateSession()
 
       let resolveSigning!: () => void
       const signingInFlight = new Promise<void>((resolve) => {
@@ -404,6 +410,97 @@ describe("reown - coordinated switching and account monitoring", () => {
         "submit_executed",
       ])
       expect(signature).toBe("0xtypedsig")
+    })
+  })
+
+  describe("direct signer session guard", () => {
+    // Use the real ethers signer with a mocked EIP-1193 wallet boundary.
+    const mockWallet = (request: (method: string) => Promise<unknown>) => {
+      const walletRequest = vi.fn(async ({ method }: { method: string }) => {
+        if (method === "eth_accounts") return [address]
+        if (method === "eth_chainId") return `0x${celo.id.toString(16)}`
+        return request(method)
+      })
+      mockGetProvider.mockReturnValue({ request: walletRequest })
+      return walletRequest
+    }
+
+    it("rejects queued submit, message and typed-data requests after same-address re-login", async () => {
+      const promptStarted = Promise.withResolvers<void>()
+      const finishPrompt = Promise.withResolvers<string>()
+      const walletRequest = mockWallet(async (method) => {
+        if (method === "personal_sign") {
+          promptStarted.resolve()
+          return finishPrompt.promise
+        }
+        if (method === "eth_signTypedData_v4") return "0xtypedsig"
+        if (method === "eth_sendTransaction") return "0xhash"
+        throw new Error(`Unexpected wallet request: ${method}`)
+      })
+      const { signer } = await activateSession()
+      const inFlight = signer.EVM.signMessage("already sent")
+      await promptStarted.promise
+
+      const queued = Promise.allSettled([
+        signer.EVM.signMessage("queued"),
+        signer.EVM.signTypedData(
+          { chainId: celo.id },
+          { Message: [{ name: "text", type: "string" }] },
+          { text: "queued" },
+        ),
+        signer.EVM.submitTransaction?.({
+          chainId: celo.id,
+          to: address,
+          gasLimit: BigInt(21_000),
+        }),
+      ])
+      sessionState.session = null
+      const current = await activateSession()
+      finishPrompt.resolve("0xsignature")
+
+      await expect(inFlight).resolves.toBe("0xsignature")
+      for (const outcome of await queued) {
+        expect(outcome).toMatchObject({
+          status: "rejected",
+          reason: { message: "GoodWallet session changed. Please reconnect." },
+        })
+      }
+      expect(
+        walletRequest.mock.calls
+          .map(([{ method }]) => method)
+          .filter(
+            (method) => !["eth_accounts", "eth_chainId"].includes(method),
+          ),
+      ).toEqual(["personal_sign"])
+      await expect(current.signer.EVM.signMessage("current")).resolves.toBe(
+        "0xsignature",
+      )
+    })
+
+    it("does not forward submission if logout happens during ethers gas estimation", async () => {
+      const estimationStarted = Promise.withResolvers<void>()
+      const finishEstimation = Promise.withResolvers<string>()
+      const walletRequest = mockWallet(async (method) => {
+        if (method === "eth_estimateGas") {
+          estimationStarted.resolve()
+          return finishEstimation.promise
+        }
+        if (method === "eth_sendTransaction") return "0xhash"
+        throw new Error(`Unexpected wallet request: ${method}`)
+      })
+      const { signer } = await activateSession()
+      const submitted = signer.EVM.submitTransaction?.({
+        to: address,
+        chainId: celo.id,
+      })
+      await estimationStarted.promise
+      sessionState.session = null
+      finishEstimation.resolve("0x5208")
+
+      await expect(submitted).rejects.toThrow("GoodWallet session changed")
+      expect(walletRequest).not.toHaveBeenCalledWith(
+        expect.objectContaining({ method: "eth_sendTransaction" }),
+      )
     })
   })
 })

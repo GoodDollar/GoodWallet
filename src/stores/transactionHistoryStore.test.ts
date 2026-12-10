@@ -251,13 +251,34 @@ describe("transactionHistoryStore", () => {
 
   it.each([
     { scenario: "verified replacement", remove: true },
+    {
+      scenario: "verified original no longer visible",
+      remove: true,
+      retained: true,
+    },
+    { scenario: "retained nonce without a mined receipt", retained: true },
+    {
+      scenario: "late verified nonce after same-account re-login",
+      retained: true,
+      staleSession: true,
+    },
     { scenario: "unrelated mined transaction with a different nonce" },
     { scenario: "mined transaction with a different sender" },
     { scenario: "original never visible, replacement mined" },
     { scenario: "matching nonce without a mined receipt" },
-  ])("reconciles only with proof: $scenario", async ({ scenario, remove }) => {
+  ])("reconciles only with proof: $scenario", async ({
+    scenario,
+    remove,
+    retained,
+    staleSession,
+  }) => {
     const account = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     initActivityAccount(account)
+    const submissionToken = activityHistoryStore.getCurrentAccountToken()
+    if (staleSession) {
+      clearActivityHistory()
+      initActivityAccount(account)
+    }
     const original = {
       ...mockTx("0xoriginal", 1600),
       status: "submitted-unconfirmed" as const,
@@ -268,12 +289,21 @@ describe("transactionHistoryStore", () => {
       original,
       activityHistoryStore.getCurrentAccountToken(),
     )
+    const submission = {
+      hash: original.hash,
+      chainId: original.chainId,
+      from: account.toLowerCase(),
+      nonce: 0,
+    }
+    if (retained) {
+      activityHistoryStore.recordVerifiedSubmission(submission, submissionToken)
+    }
     mockGetTransactions.mockResolvedValue([candidate])
     mockGetTransaction.mockImplementation(async (hash: string) => {
       const isOriginal = hash === original.hash
       if (
         isOriginal &&
-        scenario === "original never visible, replacement mined"
+        (retained || scenario === "original never visible, replacement mined")
       ) {
         return null
       }
@@ -291,21 +321,29 @@ describe("transactionHistoryStore", () => {
           !isOriginal &&
           scenario === "unrelated mined transaction with a different nonce"
             ? 8
-            : 7,
+            : 0,
       }
     })
     mockGetTransactionReceipt.mockResolvedValue(
-      scenario === "matching nonce without a mined receipt"
+      scenario.endsWith("without a mined receipt")
         ? null
         : { hash: candidate.hash, blockNumber: 12, status: 1 },
     )
 
     await activityHistoryStore.refreshHistory(makeAddresses(account))
 
+    const expectedOriginal =
+      retained && !staleSession
+        ? { ...original, verifiedSubmission: submission }
+        : original
     expect(activityHistoryStore.perChain.get(42220)).toEqual(
-      remove ? [candidate] : [candidate, original],
+      remove ? [candidate] : [candidate, expectedOriginal],
     )
-    expect(mockGetTransaction).toHaveBeenCalledWith(original.hash)
+    if (retained && !staleSession) {
+      expect(mockGetTransaction).not.toHaveBeenCalledWith(original.hash)
+    } else {
+      expect(mockGetTransaction).toHaveBeenCalledWith(original.hash)
+    }
 
     if (remove) {
       // A later refresh without the indexed row must not resurrect the original.

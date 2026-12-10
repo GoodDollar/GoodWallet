@@ -4,6 +4,7 @@ import { proxyMap } from "valtio/utils"
 import { getAvailableChainIds } from "@/chain/chains"
 import { getChainProvider } from "@/chain/provider/provider"
 import { getEthersProvider } from "@/ethers-utils/ethersProviders"
+import type { VerifiedWalletSubmission } from "@/ethers-utils/types"
 import type { Tx } from "@/hooks/useLedger/types"
 import type { Addresses } from "@/login"
 
@@ -56,6 +57,10 @@ type ActivityHistoryStore = {
   ) => void
   removePropagatingTx: (chainId: number, hash: string, token: number) => void
   confirmPropagatingTx: (chainId: number, hash: string, token: number) => void
+  recordVerifiedSubmission: (
+    submission: VerifiedWalletSubmission,
+    token: number,
+  ) => void
   getCurrentAccountToken: () => number
 }
 
@@ -174,7 +179,7 @@ const confirmPropagatingTx = (chainId: number, hash: string, token: number) => {
   if (token !== currentAccountToken) return
   const markConfirmed = (tx: Tx) =>
     tx.status && tx.hash.toLowerCase() === hash.toLowerCase()
-      ? { ...tx, status: undefined }
+      ? { ...tx, status: undefined, verifiedSubmission: undefined }
       : tx
   const internal = internalTxs.get(chainId)
   if (internal) internalTxs.set(chainId, internal.map(markConfirmed))
@@ -182,6 +187,29 @@ const confirmPropagatingTx = (chainId: number, hash: string, token: number) => {
   if (displayed) {
     activityHistoryStore.perChain.set(chainId, displayed.map(markConfirmed))
   }
+}
+
+const recordVerifiedSubmission = (
+  submission: VerifiedWalletSubmission,
+  token: number,
+) => {
+  if (
+    token !== currentAccountToken ||
+    submission.from.toLowerCase() !== activeAccount?.toLowerCase()
+  )
+    return
+
+  const internal = internalTxs.get(submission.chainId)
+  if (!internal) return
+  const hash = submission.hash.toLowerCase()
+  internalTxs.set(
+    submission.chainId,
+    internal.map((tx) =>
+      tx.status === "submitted-unconfirmed" && tx.hash.toLowerCase() === hash
+        ? { ...tx, verifiedSubmission: submission }
+        : tx,
+    ),
+  )
 }
 
 const findReplacedHashes = async (
@@ -198,11 +226,13 @@ const findReplacedHashes = async (
   // their hashes. Sender and nonce must come from the actual EVM transactions.
   const rpc = getEthersProvider(chainId)
   const sender = address.toLowerCase()
-  const lookupNonce = async (hash: string) => {
-    const tx = await rpc.getTransaction(hash).catch(() => null)
+  const evmChainId = BigInt(chainId)
+  const matchingNonce = (
+    tx: Omit<VerifiedWalletSubmission, "chainId">,
+    hash: string,
+  ) => {
     if (
-      tx?.hash.toLowerCase() === hash.toLowerCase() &&
-      tx.chainId === BigInt(chainId) &&
+      tx.hash.toLowerCase() === hash.toLowerCase() &&
       tx.from.toLowerCase() === sender &&
       Number.isSafeInteger(tx.nonce) &&
       tx.nonce >= 0
@@ -210,10 +240,18 @@ const findReplacedHashes = async (
       return tx.nonce
     }
   }
+  const lookupNonce = async (hash: string) => {
+    const tx = await rpc.getTransaction(hash).catch(() => null)
+    if (tx?.chainId === evmChainId) return matchingNonce(tx, hash)
+  }
   const originalsByNonce = new Map<number, string[]>()
   await Promise.all(
-    pending.map(async ({ hash }) => {
-      const nonce = await lookupNonce(hash)
+    pending.map(async ({ hash, verifiedSubmission }) => {
+      const retainedNonce =
+        verifiedSubmission?.chainId === chainId
+          ? matchingNonce(verifiedSubmission, hash)
+          : undefined
+      const nonce = retainedNonce ?? (await lookupNonce(hash))
       if (nonce === undefined) return
       const originals = originalsByNonce.get(nonce) ?? []
       originals.push(hash.toLowerCase())
@@ -351,5 +389,6 @@ export const activityHistoryStore = proxy<ActivityHistoryStore>({
   replacePropagatingTx: replacePropagatingTx,
   removePropagatingTx: removePropagatingTx,
   confirmPropagatingTx,
+  recordVerifiedSubmission,
   getCurrentAccountToken: getCurrentAccountToken,
 })

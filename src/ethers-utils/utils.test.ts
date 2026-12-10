@@ -448,11 +448,37 @@ describe("ethers-utils", () => {
           hash: TX_HASH,
         })
         await Promise.all([vi.runAllTimersAsync(), outcome])
+        await expect(result.verifiedSubmissionPromise).resolves.toBeUndefined()
         expect(walletSigner.submitTransaction).toHaveBeenCalledOnce()
         expect(mockGetTransactionCount).not.toHaveBeenCalled()
         expect(mockBroadcastTransaction).not.toHaveBeenCalled()
       } finally {
         vi.useRealTimers()
+      }
+    })
+
+    it("exposes the verified submission, including nonce zero, before mining settles", async () => {
+      const mining = Promise.withResolvers<null>()
+      txResponse.wait.mockReturnValue(mining.promise)
+      const result = await sendTx(
+        walletSigner,
+        DEFAULT_GAS_LIMIT,
+        request,
+        options,
+      )
+      const outcome = expect(result.trxMinedPromise).rejects.toMatchObject({
+        name: "UnconfirmedTransactionError",
+      })
+      try {
+        await expect(result.verifiedSubmissionPromise).resolves.toEqual({
+          hash: TX_HASH,
+          chainId: request.chainId,
+          from: walletSigner.address,
+          nonce: 0,
+        })
+      } finally {
+        mining.resolve(null)
+        await outcome
       }
     })
 
@@ -470,6 +496,12 @@ describe("ethers-utils", () => {
         name: "UnconfirmedTransactionError",
         hash: TX_HASH,
         cause: rpcError,
+        verifiedSubmission: {
+          hash: TX_HASH,
+          chainId: request.chainId,
+          from: walletSigner.address,
+          nonce: 0,
+        },
       })
       expect(walletSigner.submitTransaction).toHaveBeenCalledOnce()
       expect(mockBroadcastTransaction).not.toHaveBeenCalled()

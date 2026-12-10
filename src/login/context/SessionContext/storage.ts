@@ -1,5 +1,5 @@
 import type { Jsonify } from "type-fest"
-import { proxy, ref } from "valtio"
+import { ref } from "valtio"
 
 import { getPrivateKeySession } from "@/login/adapters/privatekey"
 import {
@@ -7,12 +7,16 @@ import {
   getReownSession,
   watchReownAccount,
 } from "@/login/reown"
-import type { Addresses, ISigner, ISignerSession } from "@/login/types"
+import type { ISigner, ISignerSession } from "@/login/types"
 import { resetWalletConnectDialogs } from "@/sections/WalletConnect/store/walletConnectDialogStore"
 import {
   clearActivityHistory,
   initActivityAccount,
 } from "@/stores/transactionHistoryStore"
+
+import { type ReconnectReason, sessionState } from "./state"
+
+export { type ReconnectReason, sessionState } from "./state"
 
 const SIGNER_SESSION_KEY = "SIGNER_SESSION"
 
@@ -64,25 +68,6 @@ const fromJSON = async (
   }
   return null
 }
-
-export type ReconnectReason =
-  | "accountChanged"
-  | "restoreFailed"
-  | "disconnected"
-
-type SessionState = {
-  session: null | ISignerSession
-  addresses?: Addresses
-  isLoading: boolean
-  reconnectReason?: ReconnectReason
-}
-
-export const sessionState = proxy<SessionState>({
-  session: null,
-  addresses: undefined,
-  isLoading: true,
-  reconnectReason: undefined,
-})
 
 // Bumped on every session change so stale async restores are dropped.
 let sessionVersion = 0

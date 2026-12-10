@@ -16,6 +16,7 @@ import {
   normalizeEvmAddress,
   parseAmount,
   sendTx,
+  type VerifiedWalletSubmission,
   ZERO_ADDRESS,
 } from "ethers-utils"
 import { getChainProvider } from "@/chain/provider/provider"
@@ -260,7 +261,13 @@ export const handleTrxMinedOutcome = (
   chainId: number,
   hash: string,
   accountToken: number,
+  verifiedSubmissionPromise?: Promise<VerifiedWalletSubmission | undefined>,
 ) => {
+  void verifiedSubmissionPromise?.then((submission) => {
+    if (submission) {
+      activityHistoryStore.recordVerifiedSubmission(submission, accountToken)
+    }
+  })
   return trxMinedPromise
     .then((receipt) => {
       if (!receipt) return
@@ -321,7 +328,7 @@ export const useSubmitTransaction = () => {
       gasLimit,
       broadcastRequest,
       broadcastOptions,
-    ).then(async ({ hash, trxMinedPromise }) => {
+    ).then(async ({ hash, trxMinedPromise, verifiedSubmissionPromise }) => {
       addPropagatingTx(
         {
           hash,
@@ -342,7 +349,13 @@ export const useSubmitTransaction = () => {
         accountToken,
       )
 
-      handleTrxMinedOutcome(trxMinedPromise, chainId, hash, accountToken)
+      handleTrxMinedOutcome(
+        trxMinedPromise,
+        chainId,
+        hash,
+        accountToken,
+        verifiedSubmissionPromise,
+      )
 
       return { hash, trxMinedPromise }
     })

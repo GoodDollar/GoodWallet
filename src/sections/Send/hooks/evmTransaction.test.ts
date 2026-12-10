@@ -31,6 +31,7 @@ vi.mock("@/stores/transactionHistoryStore", () => ({
     replacePropagatingTx: vi.fn(),
     removePropagatingTx: vi.fn(),
     confirmPropagatingTx: vi.fn(),
+    recordVerifiedSubmission: vi.fn(),
   },
 }))
 
@@ -59,6 +60,31 @@ describe("handleTrxMinedOutcome", () => {
     )
 
     expect(activityHistoryStore.removePropagatingTx).not.toHaveBeenCalled()
+  })
+
+  it("records verified metadata for the submitting account before mining settles", async () => {
+    const mining = Promise.withResolvers<null>()
+    const submission = {
+      hash: initialHash,
+      chainId,
+      from: "0xsender",
+      nonce: 0,
+    }
+    const verified = Promise.resolve(submission)
+    const outcome = handleTrxMinedOutcome(
+      mining.promise,
+      chainId,
+      initialHash,
+      accountToken,
+      verified,
+    )
+    await verified
+    expect(activityHistoryStore.recordVerifiedSubmission).toHaveBeenCalledWith(
+      submission,
+      accountToken,
+    )
+    mining.resolve(null)
+    await outcome
   })
 
   it("(b) removes propagating entry when trxMinedPromise rejects with a cancellation error", async () => {
