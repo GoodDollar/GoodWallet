@@ -1,6 +1,6 @@
 {
   "name": "goodwallet",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "private": true,
   "scripts": {
     "dev": " mkdir -p data && drizzle-kit push && next dev --turbo -p 3000",
@@ -25,7 +25,7 @@
     "@bitcoinerlab/secp256k1": "^1.2.0",
     "@electric-sql/pglite": "^0.5.3",
     "@gooddollar/goodprotocol": "^2.2.0",
-    "@goodwidget/ai-credits-widget": "0.1.18",
+    "@goodwidget/ai-credits-widget": "0.1.19",
     "@goodwidget/bridging-widget": "0.1.2",
     "@goodwidget/core": "0.1.7",
     "@goodwidget/embed": "0.1.6",
