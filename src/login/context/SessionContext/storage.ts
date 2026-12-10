@@ -8,7 +8,9 @@ import {
   watchReownAccount,
 } from "@/login/reown"
 import type { ISigner, ISignerSession } from "@/login/types"
+import { resetSwapDialog } from "@/sections/Swap/components/SwapDialog/swapDialogStore"
 import { resetWalletConnectDialogs } from "@/sections/WalletConnect/store/walletConnectDialogStore"
+import { disconnectAllWalletConnectSessions } from "@/sections/WalletConnect/store/walletConnectLogout"
 import {
   clearActivityHistory,
   initActivityAccount,
@@ -117,25 +119,19 @@ export const setSession = (session: ISignerSession | null) => {
   }
 }
 
-const disconnectDappSessions = async () => {
-  const { disconnectAllWalletConnectSessions } = await import(
-    "@/sections/WalletConnect/store/walletConnectStore"
-  )
-  await disconnectAllWalletConnectSessions()
-}
-
 const endSession = (reconnectReason?: ReconnectReason) => {
-  resetWalletConnectDialogs()
   const previousSession = sessionState.session
-  setSession(null)
-  sessionState.reconnectReason = reconnectReason
 
   // Disconnect active dApp sessions on every logout path regardless of session
   // type, so WalletConnect sessions bound to a local-key signer are also torn
   // down and cannot silently rebind to a new signer.
-  disconnectDappSessions().catch((error) => {
+  disconnectAllWalletConnectSessions().catch((error) => {
     console.error("Failed to disconnect WalletConnect sessions", error)
   })
+  resetWalletConnectDialogs()
+  resetSwapDialog()
+  setSession(null)
+  sessionState.reconnectReason = reconnectReason
 
   if (previousSession?.type === "REOWN") {
     disconnectReown().catch((error) => {

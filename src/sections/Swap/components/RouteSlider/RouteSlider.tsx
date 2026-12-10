@@ -282,6 +282,7 @@ export default function RouteSlider(
 
   const handleReview = useCallback(async () => {
     if (!selectedRoute) return
+    const initialAccountToken = activityHistoryStore.getCurrentAccountToken()
 
     const { title, acceptBtnText, rejectBtnText } = translations.swap.swapDialog
     const dialogStatus = await openSwapDialog({
@@ -291,10 +292,13 @@ export default function RouteSlider(
       route: selectedRoute,
     })
 
-    if (dialogStatus !== "accepted") {
+    if (
+      dialogStatus !== "accepted" ||
+      activityHistoryStore.getCurrentAccountToken() !== initialAccountToken
+    ) {
       return
     }
-    await executeSelectedRoute(selectedRoute)
+    await executeSelectedRoute(selectedRoute, initialAccountToken)
   }, [
     selectedRoute,
     translations,
@@ -304,8 +308,10 @@ export default function RouteSlider(
     addPropagatingTx,
   ])
 
-  const executeSelectedRoute = async (selectedRoute: Route) => {
-    const initialAccountToken = activityHistoryStore.getCurrentAccountToken()
+  const executeSelectedRoute = async (
+    selectedRoute: Route,
+    initialAccountToken: number,
+  ) => {
     const formattedAmount = formatTokenAmount(
       formatUnits(selectedRoute.fromAmount, selectedRoute.fromToken.decimals),
       selectedRoute.fromToken.symbol,

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../requests/RequestHandler", () => ({
   setupListeners: vi.fn(),
@@ -39,8 +39,11 @@ import { BIP122_MAINNET_CAIP2, BIP122_TESTNET_CAIP2 } from "../data/BIP122Data"
 import { SOLANA_DEVNET, SOLANA_MAINNET } from "../data/SolanaData"
 import { getSupportedNamespaces } from "../utils/supportedNamespaces"
 import {
-  _resetWalletConnectForTesting,
   disconnectAllWalletConnectSessions,
+  hasPendingLogoutCleanup,
+} from "./walletConnectLogout"
+import {
+  _resetWalletConnectForTesting,
   disconnectIncompatibleSessions,
   getActiveSigner,
   isSessionCompatibleWithSigner,
@@ -48,6 +51,7 @@ import {
 } from "./walletConnectStore"
 
 describe("walletConnectStore - session compatibility and isolation", () => {
+  const pendingLogoutKey = "WALLET_CONNECT_LOGOUT_PENDING"
   const evmAddressA = "0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
   const evmAddressB = "0xBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
@@ -85,6 +89,19 @@ describe("walletConnectStore - session compatibility and isolation", () => {
     },
   } as unknown as SessionTypes.Struct
 
+  const createRestoredWallet = (...sessions: SessionTypes.Struct[]) => {
+    const activeSessions = new Map(sessions.map((s) => [s.topic, s]))
+    const wallet = {
+      getActiveSessions: () => Object.fromEntries(activeSessions),
+      disconnectSession: vi.fn(async (args: { topic: string }) => {
+        await mockDisconnectSession(args)
+        activeSessions.delete(args.topic)
+      }),
+      pair: vi.fn(),
+    }
+    return { wallet, activeSessions }
+  }
+
   beforeEach(() => {
     vi.resetAllMocks()
     vi.stubGlobal("window", {
@@ -94,9 +111,19 @@ describe("walletConnectStore - session compatibility and isolation", () => {
       setItem: vi.fn(),
       getItem: vi.fn(),
     })
+    const storage = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    })
     _resetWalletConnectForTesting()
     walletConnectState.walletConnectInstance = undefined
     walletConnectState.sessions = []
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it("considers an EVM session compatible only if its account matches the active signer", () => {
@@ -439,31 +466,140 @@ describe("walletConnectStore - session compatibility and isolation", () => {
     expect(getActiveSigner()).toBe(signerB)
   })
 
-  it("does not publish signer and disconnects restored sessions if logged out during initialization", async () => {
-    let resolveInit!: (wallet: unknown) => void
-    const initDelay = new Promise((resolve) => {
-      resolveInit = resolve
+  it("disconnects compatible restored sessions after logout before WalletKit starts", async () => {
+    const { wallet } = createRestoredWallet(sessionForA)
+    mockWalletKitInit.mockResolvedValueOnce(wallet)
+
+    await disconnectAllWalletConnectSessions()
+    expect(mockWalletKitInit).not.toHaveBeenCalled()
+    expect(localStorage.getItem(pendingLogoutKey)).toBe("true")
+    await walletConnectState.initializeWalletConnect(signerA)
+
+    expect(wallet.disconnectSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ topic: sessionForA.topic }),
+    )
+    expect(walletConnectState.sessions).toEqual([])
+    expect(localStorage.getItem(pendingLogoutKey)).toBeNull()
+    expect(getActiveSigner()).toBe(signerA)
+  })
+
+  it("revokes the signer immediately and still disconnects a ready WalletKit on logout", async () => {
+    const { wallet } = createRestoredWallet(sessionForA)
+    mockWalletKitInit.mockResolvedValueOnce(wallet)
+    await walletConnectState.initializeWalletConnect(signerA)
+    expect(getActiveSigner()).toBe(signerA)
+
+    const cleanup = disconnectAllWalletConnectSessions()
+    expect(() => getActiveSigner()).toThrow("No active wallet session")
+    await cleanup
+
+    expect(wallet.disconnectSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ topic: sessionForA.topic }),
+    )
+    expect(hasPendingLogoutCleanup()).toBe(false)
+    expect(() => getActiveSigner()).toThrow("No active wallet session")
+  })
+
+  it("honors a persisted logout marker on a fresh page", async () => {
+    const { wallet } = createRestoredWallet(sessionForA)
+    mockWalletKitInit.mockResolvedValueOnce(wallet)
+    localStorage.setItem(pendingLogoutKey, "true")
+
+    await walletConnectState.initializeWalletConnect(signerA)
+
+    expect(wallet.disconnectSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ topic: sessionForA.topic }),
+    )
+    expect(localStorage.getItem(pendingLogoutKey)).toBeNull()
+    expect(getActiveSigner()).toBe(signerA)
+  })
+
+  it("honors pending logout cleanup when the same account re-logs in during initialization", async () => {
+    const { wallet } = createRestoredWallet(sessionForA)
+    const init = Promise.withResolvers<typeof wallet>()
+    const disconnectStarted = Promise.withResolvers<void>()
+    const finishDisconnect = Promise.withResolvers<void>()
+    mockWalletKitInit.mockReturnValueOnce(init.promise)
+    mockDisconnectSession.mockImplementationOnce(() => {
+      disconnectStarted.resolve()
+      return finishDisconnect.promise
     })
 
-    const restoredSession = {
-      topic: "topic-restored-a",
-      namespaces: {
-        eip155: {
-          accounts: [`eip155:1:${evmAddressA}`],
-          methods: ["eth_sendTransaction", "personal_sign"],
-          events: [],
-        },
-      },
+    const first = walletConnectState.initializeWalletConnect(signerA)
+    await disconnectAllWalletConnectSessions()
+    const newSigner = { ...signerA }
+    const second = walletConnectState.initializeWalletConnect(newSigner)
+
+    init.resolve(wallet)
+    try {
+      await expect(
+        Promise.race([
+          disconnectStarted.promise.then(() => "disconnecting"),
+          second.then(() => "initialized"),
+        ]),
+      ).resolves.toBe("disconnecting")
+      expect(hasPendingLogoutCleanup()).toBe(true)
+      expect(() => getActiveSigner()).toThrow("No active wallet session")
+    } finally {
+      finishDisconnect.resolve()
+      await Promise.all([first, second])
     }
 
-    const mockWallet = {
-      getActiveSessions: () => ({
-        "topic-restored-a": restoredSession,
-      }),
-      disconnectSession: mockDisconnectSession,
-      pair: vi.fn(),
+    expect(wallet.disconnectSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ topic: sessionForA.topic }),
+    )
+    expect(walletConnectState.sessions).toEqual([])
+    expect(getActiveSigner()).toBe(newSigner)
+  })
+
+  it("drains compatible topics that appear while logout cleanup is running", async () => {
+    const { wallet, activeSessions } = createRestoredWallet(sessionForA)
+    const lateSession = { ...sessionForA, topic: "late-topic" }
+    mockWalletKitInit.mockResolvedValueOnce(wallet)
+    mockDisconnectSession.mockImplementationOnce(async () => {
+      activeSessions.set(lateSession.topic, lateSession)
+    })
+
+    await disconnectAllWalletConnectSessions()
+    await walletConnectState.initializeWalletConnect(signerA)
+
+    expect(
+      wallet.disconnectSession.mock.calls.map(([{ topic }]) => topic),
+    ).toEqual([sessionForA.topic, lateSession.topic])
+    expect(walletConnectState.sessions).toEqual([])
+    expect(getActiveSigner()).toBe(signerA)
+  })
+
+  it.each([
+    "disconnect rejects",
+    "disconnect leaves the topic active",
+  ])("keeps the signer unavailable and retries pending cleanup if %s", async (outcome) => {
+    const { wallet } = createRestoredWallet(sessionForA)
+    mockWalletKitInit.mockResolvedValueOnce(wallet)
+    if (outcome === "disconnect rejects") {
+      wallet.disconnectSession.mockRejectedValueOnce(new Error("Offline"))
+    } else {
+      wallet.disconnectSession.mockResolvedValueOnce(undefined)
     }
-    mockWalletKitInit.mockImplementationOnce(() => initDelay)
+
+    await disconnectAllWalletConnectSessions()
+    await walletConnectState.initializeWalletConnect(signerA)
+
+    expect(wallet.disconnectSession).toHaveBeenCalledOnce()
+    expect(localStorage.getItem(pendingLogoutKey)).toBe("true")
+    expect(() => getActiveSigner()).toThrow("No active wallet session")
+
+    await walletConnectState.initializeWalletConnect(signerA)
+    expect(wallet.disconnectSession).toHaveBeenCalledTimes(2)
+    expect(walletConnectState.sessions).toEqual([])
+    expect(localStorage.getItem(pendingLogoutKey)).toBeNull()
+    expect(getActiveSigner()).toBe(signerA)
+  })
+
+  it("does not publish signer and disconnects restored sessions if logged out during initialization", async () => {
+    const { wallet } = createRestoredWallet(sessionForA)
+    const init = Promise.withResolvers<typeof wallet>()
+    mockWalletKitInit.mockReturnValueOnce(init.promise)
 
     // User A starts initialization
     const p1 = walletConnectState.initializeWalletConnect(signerA)
@@ -471,12 +607,12 @@ describe("walletConnectStore - session compatibility and isolation", () => {
     // User logs out before initialization completes
     await disconnectAllWalletConnectSessions()
 
-    resolveInit(mockWallet)
+    init.resolve(wallet)
     await p1
 
     // Restored session must be disconnected on logout
     expect(mockDisconnectSession).toHaveBeenCalledWith({
-      topic: "topic-restored-a",
+      topic: sessionForA.topic,
       reason: expect.objectContaining({
         message: expect.stringContaining("User disconnected"),
       }),

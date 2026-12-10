@@ -196,6 +196,7 @@ vi.mock("swr/immutable", () => ({
   }),
 }))
 
+import { openSwapDialog } from "../SwapDialog/swapDialogStore"
 import RouteSlider from "./RouteSlider"
 
 describe("RouteSlider - account token capture guard (B15/R2)", () => {
@@ -309,6 +310,25 @@ describe("RouteSlider - account token capture guard (B15/R2)", () => {
     expect(mockExecuteRoute).toHaveBeenCalled()
     // Propagating tx is recorded with Account A's initial token
     expect(mockAddPropagatingTx).toHaveBeenCalledWith(expect.anything(), 1)
+  })
+
+  it("does not execute or record a swap approved after the originating session ended", async () => {
+    const approval = Promise.withResolvers<"accepted">()
+    vi.mocked(openSwapDialog).mockReturnValueOnce(approval.promise)
+    const button = React.Children.toArray(RouteSlider().props.children).find(
+      (child) =>
+        React.isValidElement(child) &&
+        typeof (child.props as Record<string, unknown>)?.onClick === "function",
+    ) as React.ReactElement<{ onClick: () => Promise<void> }>
+
+    const review = button.props.onClick()
+    expect(openSwapDialog).toHaveBeenCalledOnce()
+    currentAccountToken++
+    approval.resolve("accepted")
+    await review
+
+    expect(mockExecuteRoute).not.toHaveBeenCalled()
+    expect(mockAddPropagatingTx).not.toHaveBeenCalled()
   })
 
   it("rejects a later transaction request after logout during execution", async () => {

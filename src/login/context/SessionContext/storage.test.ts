@@ -1,6 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ISigner, ISignerSession } from "@/login/types"
+import {
+  openSwapDialog,
+  swapDialogStore,
+} from "@/sections/Swap/components/SwapDialog/swapDialogStore"
+import { clearPendingLogoutCleanup } from "@/sections/WalletConnect/store/walletConnectLogout"
 
 let capturedOnAccountChanged: () => void = () => {}
 let capturedOnDisconnected: () => void = () => {}
@@ -16,7 +21,7 @@ vi.mock("@/login/reown", () => ({
 }))
 
 vi.mock("@/sections/WalletConnect/store/walletConnectStore", () => ({
-  disconnectAllWalletConnectSessions: vi.fn().mockResolvedValue(undefined),
+  flushWalletConnectLogoutCleanup: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock("@/stores/transactionHistoryStore", () => ({
@@ -24,7 +29,7 @@ vi.mock("@/stores/transactionHistoryStore", () => ({
   initActivityAccount: vi.fn(),
 }))
 
-import { sessionState, setSession } from "./storage"
+import { logout, sessionState, setSession } from "./storage"
 
 describe("SessionContext storage", () => {
   const dummySigner = {
@@ -46,7 +51,25 @@ describe("SessionContext storage", () => {
       removeItem: vi.fn((key: string) => store.delete(key)),
       clear: vi.fn(() => store.clear()),
     })
+    clearPendingLogoutCleanup()
     setSession(null)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it("rejects the open swap dialog and records deferred WalletConnect cleanup on logout", async () => {
+    setSession(reownSession)
+    const confirmation = openSwapDialog({ title: "Review swap" })
+    expect(swapDialogStore.status).toBe("pending")
+
+    logout()
+
+    expect(sessionState.session).toBeNull()
+    expect(localStorage.getItem("WALLET_CONNECT_LOGOUT_PENDING")).toBe("true")
+    expect(swapDialogStore.status).toBe("rejected")
+    await expect(confirmation).resolves.toBe("rejected")
   })
 
   it("sets reconnectReason to disconnected when external wallet disconnects", () => {
