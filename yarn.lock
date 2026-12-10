@@ -977,9 +977,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@goodwidget/ai-credits-widget@npm:0.1.18":
-  version: 0.1.18
-  resolution: "@goodwidget/ai-credits-widget@npm:0.1.18"
+"@goodwidget/ai-credits-widget@npm:0.1.19":
+  version: 0.1.19
+  resolution: "@goodwidget/ai-credits-widget@npm:0.1.19"
   dependencies:
     "@goodsdks/citizen-sdk": "npm:1.2.7"
     "@goodwidget/core": "npm:0.1.7"
@@ -989,7 +989,7 @@ __metadata:
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/c682cfc47a7a95258e301191edfc3c9f91cd05b6aaf12f4c42b5f16eccd64bf8480511a38fde8c6f1484c9a2dee7fb241fad4ac0443bd3205cfdda93b77bdf0b
+  checksum: 10c0/ce62bb0c008dd5831191f50107f270fdf7712a297d499047699f5581b899cbe06cf2f5f9a3beb07d34ae2119c2e73f8ca77ecf753f8d149c5f1d346b58953d9a
   languageName: node
   linkType: hard
 
@@ -10015,7 +10015,7 @@ __metadata:
     "@bitcoinerlab/secp256k1": "npm:^1.2.0"
     "@electric-sql/pglite": "npm:^0.5.3"
     "@gooddollar/goodprotocol": "npm:^2.2.0"
-    "@goodwidget/ai-credits-widget": "npm:0.1.18"
+    "@goodwidget/ai-credits-widget": "npm:0.1.19"
     "@goodwidget/bridging-widget": "npm:0.1.2"
     "@goodwidget/core": "npm:0.1.7"
     "@goodwidget/embed": "npm:0.1.6"
