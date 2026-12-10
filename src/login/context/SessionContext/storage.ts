@@ -8,6 +8,7 @@ import {
   watchReownAccount,
 } from "@/login/reown"
 import type { ISigner, ISignerSession } from "@/login/types"
+import { resetSendDialog } from "@/sections/Send/components/SendConfirmDialog/sendDialogStore"
 import { resetSwapDialog } from "@/sections/Swap/components/SwapDialog/swapDialogStore"
 import { resetWalletConnectDialogs } from "@/sections/WalletConnect/store/walletConnectDialogStore"
 import { disconnectAllWalletConnectSessions } from "@/sections/WalletConnect/store/walletConnectLogout"
@@ -130,6 +131,7 @@ const endSession = (reconnectReason?: ReconnectReason) => {
   })
   resetWalletConnectDialogs()
   resetSwapDialog()
+  resetSendDialog()
   setSession(null)
   sessionState.reconnectReason = reconnectReason
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ISigner, ISignerSession } from "@/login/types"
+import { openSendDialog } from "@/sections/Send/components/SendConfirmDialog/sendDialogStore"
 import {
   openSwapDialog,
   swapDialogStore,
@@ -69,6 +70,21 @@ describe("SessionContext storage", () => {
     expect(sessionState.session).toBeNull()
     expect(localStorage.getItem("WALLET_CONNECT_LOGOUT_PENDING")).toBe("true")
     expect(swapDialogStore.status).toBe("rejected")
+    await expect(confirmation).resolves.toBe("rejected")
+  })
+
+  it("rejects pending Send confirmations when ending a local-key session", async () => {
+    setSession({
+      type: "PRIVATE_KEY",
+      masterSeed: "test-only",
+      signer: dummySigner,
+      sessionOrigin: "direct",
+    })
+    const confirmation = openSendDialog()
+
+    logout()
+
+    expect(sessionState.session).toBeNull()
     await expect(confirmation).resolves.toBe("rejected")
   })
 

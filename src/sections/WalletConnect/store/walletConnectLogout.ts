@@ -2,6 +2,7 @@ const PENDING_LOGOUT_KEY = "WALLET_CONNECT_LOGOUT_PENDING"
 
 let logoutGeneration = 0
 let pendingLogoutCleanup = false
+const inFlightApprovals = new Set<Promise<unknown>>()
 
 export const getWalletConnectLogoutGeneration = () => logoutGeneration
 
@@ -28,6 +29,23 @@ const setPendingLogoutCleanup = (pending: boolean) => {
 }
 
 export const clearPendingLogoutCleanup = () => setPendingLogoutCleanup(false)
+
+export const trackWalletConnectApproval = async <T>(
+  approve: () => Promise<T>,
+) => {
+  // Register before entering the SDK, which can store a topic even if approval
+  // eventually rejects. The caller rechecks its session when approve runs.
+  const approval = Promise.resolve().then(approve)
+  inFlightApprovals.add(approval)
+  try {
+    return await approval
+  } finally {
+    inFlightApprovals.delete(approval)
+  }
+}
+
+export const waitForWalletConnectApprovals = () =>
+  inFlightApprovals.size ? Promise.allSettled(inFlightApprovals) : undefined
 
 export const disconnectAllWalletConnectSessions = async () => {
   // Record logout before the lazy import. WalletKit can restore sessions from

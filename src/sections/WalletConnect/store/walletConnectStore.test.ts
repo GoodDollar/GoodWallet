@@ -41,6 +41,7 @@ import { getSupportedNamespaces } from "../utils/supportedNamespaces"
 import {
   disconnectAllWalletConnectSessions,
   hasPendingLogoutCleanup,
+  trackWalletConnectApproval,
 } from "./walletConnectLogout"
 import {
   _resetWalletConnectForTesting,
@@ -568,6 +569,47 @@ describe("walletConnectStore - session compatibility and isolation", () => {
     ).toEqual([sessionForA.topic, lateSession.topic])
     expect(walletConnectState.sessions).toEqual([])
     expect(getActiveSigner()).toBe(signerA)
+  })
+
+  it.each([
+    "resolves",
+    "rejects",
+  ])("cleans up a late topic even if SDK approval %s", async (outcome) => {
+    const { wallet, activeSessions } = createRestoredWallet()
+    mockWalletKitInit.mockResolvedValueOnce(wallet)
+    await walletConnectState.initializeWalletConnect(signerA)
+
+    const started = Promise.withResolvers<void>()
+    const settle = Promise.withResolvers<void>()
+    const approval = Promise.allSettled([
+      trackWalletConnectApproval(async () => {
+        started.resolve()
+        await settle.promise
+        activeSessions.set(sessionForA.topic, sessionForA)
+        if (outcome === "rejects") {
+          throw new Error("SDK approval did not publish")
+        }
+      }),
+    ])
+    await started.promise
+
+    const logout = disconnectAllWalletConnectSessions()
+    const sameAccount = { ...signerA }
+    const login = walletConnectState.initializeWalletConnect(sameAccount)
+    try {
+      expect(localStorage.getItem(pendingLogoutKey)).toBe("true")
+      expect(() => getActiveSigner()).toThrow("No active wallet session")
+    } finally {
+      settle.resolve()
+      await Promise.all([approval, logout, login])
+    }
+
+    expect(wallet.disconnectSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ topic: sessionForA.topic }),
+    )
+    expect(walletConnectState.sessions).toEqual([])
+    expect(hasPendingLogoutCleanup()).toBe(false)
+    expect(getActiveSigner()).toBe(sameAccount)
   })
 
   it.each([

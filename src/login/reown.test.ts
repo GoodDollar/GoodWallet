@@ -502,5 +502,88 @@ describe("reown - coordinated switching and account monitoring", () => {
         expect.objectContaining({ method: "eth_sendTransaction" }),
       )
     })
+
+    it("checks operation authorization after the queue resumes without releasing an active prompt", async () => {
+      const promptStarted = Promise.withResolvers<void>()
+      const finishPrompt = Promise.withResolvers<string>()
+      const walletRequest = mockWallet(async (method) => {
+        if (method === "personal_sign") {
+          promptStarted.resolve()
+          return finishPrompt.promise
+        }
+        throw new Error(`Unexpected wallet request: ${method}`)
+      })
+      const { signer } = await activateSession()
+      let authorized = true
+      const assertActive = vi.fn(() => {
+        if (!authorized) throw new Error("Operation revoked")
+      })
+      const guarded = signer.EVM.withOperationGuard?.(assertActive)
+      if (!guarded?.submitTransaction) throw new Error("Missing guarded signer")
+      const inFlight = signer.EVM.signMessage("active prompt")
+      await promptStarted.promise
+
+      const queued = Promise.allSettled([
+        guarded.signMessage("queued message"),
+        guarded.signTypedData({ chainId: 122 }, {}, {}),
+        guarded.submitTransaction({
+          chainId: 122,
+          to: address,
+          gasLimit: BigInt(21_000),
+        }),
+      ])
+      authorized = false
+      try {
+        await Promise.resolve()
+        expect(assertActive).not.toHaveBeenCalled()
+      } finally {
+        finishPrompt.resolve("0xsignature")
+        await inFlight
+        await queued
+      }
+
+      await expect(queued).resolves.toEqual(
+        Array.from({ length: 3 }, () => ({
+          status: "rejected",
+          reason: expect.objectContaining({ message: "Operation revoked" }),
+        })),
+      )
+      expect(mockSwitchNetwork).not.toHaveBeenCalled()
+      expect(
+        walletRequest.mock.calls.filter(
+          ([{ method }]) => method === "personal_sign",
+        ),
+      ).toHaveLength(1)
+    })
+
+    it("rechecks operation authorization at the submitting RPC boundary", async () => {
+      const estimationStarted = Promise.withResolvers<void>()
+      const finishEstimation = Promise.withResolvers<string>()
+      const walletRequest = mockWallet(async (method) => {
+        if (method === "eth_estimateGas") {
+          estimationStarted.resolve()
+          return finishEstimation.promise
+        }
+        throw new Error(`Unexpected wallet request: ${method}`)
+      })
+      const { signer } = await activateSession()
+      let authorized = true
+      const guarded = signer.EVM.withOperationGuard?.(() => {
+        if (!authorized) throw new Error("Operation revoked")
+      })
+      if (!guarded?.submitTransaction) throw new Error("Missing guarded signer")
+      const submitted = guarded.submitTransaction({
+        to: address,
+        chainId: celo.id,
+      })
+      await estimationStarted.promise
+      authorized = false
+      finishEstimation.resolve("0x5208")
+
+      await expect(submitted).rejects.toThrow("Operation revoked")
+      expect(walletRequest).not.toHaveBeenCalledWith(
+        expect.objectContaining({ method: "eth_sendTransaction" }),
+      )
+    })
   })
 })

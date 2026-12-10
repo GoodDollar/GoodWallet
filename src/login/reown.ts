@@ -15,7 +15,7 @@ import type { Chain } from "@/chain/types"
 import { config } from "@/config"
 
 import { sessionState } from "./context/SessionContext/state"
-import type { ISignerSession } from "./types"
+import type { EVMSigner, ISignerSession } from "./types"
 
 type GetReownSessionOptions = {
   interactive?: boolean
@@ -220,7 +220,7 @@ const isSameAddress = (a?: string, b?: string) =>
 const getWalletSigner = async (
   appKit: AppKit,
   address: string,
-  assertSessionActive: () => void,
+  assertActive: () => void,
 ) => {
   if (!isSameAddress(appKit.getAddress("eip155"), address)) {
     throw new Error("Connected wallet account changed. Please reconnect.")
@@ -238,7 +238,7 @@ const getWalletSigner = async (
           walletSigningMethods.has(args.method) ||
           args.method === "eth_requestAccounts"
         ) {
-          assertSessionActive()
+          assertActive()
         }
         return walletProvider.request(args)
       },
@@ -293,28 +293,56 @@ export const getReownSession = async (
   }
 
   const withWalletSigner = async <T>(
+    assertActive: () => void,
     run: (signer: JsonRpcSigner) => Promise<T>,
     chainId?: TransactionRequest["chainId"],
   ): Promise<T> => {
     // Hold the lock through the full switch → sign/submit sequence.
     await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
     try {
-      assertSessionActive()
+      assertActive()
       if (chainId != null) {
         await ensureChain(appKit, chainId)
-        assertSessionActive()
+        assertActive()
       }
       const signer = await getWalletSigner(
         appKit,
         connectedAddress,
-        assertSessionActive,
+        assertActive,
       )
-      assertSessionActive()
+      assertActive()
       return await run(signer)
     } finally {
       chainOpLock.release(CHAIN_OP_LOCK_KEY)
     }
   }
+
+  const createSigner = (assertActive: () => void): EVMSigner => ({
+    address: connectedAddress,
+    signMessage: (message) =>
+      withWalletSigner(assertActive, (signer) => signer.signMessage(message)),
+    signTypedData: (domain, types, value) =>
+      withWalletSigner(
+        assertActive,
+        (signer) => signer.signTypedData(domain, types, value),
+        domain.chainId,
+      ),
+    signTransaction: async () => {
+      throw new Error("Connected wallets cannot sign raw transactions")
+    },
+    submitTransaction: ({ nonce: _nonce, ...request }) =>
+      // The wallet owns nonce and fee selection for transactions it submits.
+      withWalletSigner(
+        assertActive,
+        (signer) => signer.sendUncheckedTransaction(request),
+        request.chainId,
+      ),
+    withOperationGuard: (assertOperationActive) =>
+      createSigner(() => {
+        assertActive()
+        assertOperationActive()
+      }),
+  })
 
   const session: ISignerSession = {
     type: "REOWN",
@@ -322,27 +350,7 @@ export const getReownSession = async (
     authProvider,
     address: connectedAddress,
     userName: connectedAddress,
-    signer: {
-      EVM: {
-        address: connectedAddress,
-        signMessage: (message) =>
-          withWalletSigner((signer) => signer.signMessage(message)),
-        signTypedData: (domain, types, value) =>
-          withWalletSigner(
-            (signer) => signer.signTypedData(domain, types, value),
-            domain.chainId,
-          ),
-        signTransaction: async () => {
-          throw new Error("Connected wallets cannot sign raw transactions")
-        },
-        submitTransaction: ({ nonce: _nonce, ...request }) =>
-          // The wallet owns nonce and fee selection for transactions it submits.
-          withWalletSigner(
-            (signer) => signer.sendUncheckedTransaction(request),
-            request.chainId,
-          ),
-      },
-    },
+    signer: { EVM: createSigner(assertSessionActive) },
   }
   return session
 }

@@ -159,11 +159,13 @@ export const sendTx = async (
   broadcastRequest: BroadcastRequest,
   broadcastOptions: BroadcastOptions,
   usePendingNonce: boolean = false,
+  assertActive?: () => void,
 ): Promise<{
   hash: string
   trxMinedPromise: Promise<TransactionReceipt | null>
   verifiedSubmissionPromise?: Promise<VerifiedWalletSubmission | undefined>
 }> => {
+  assertActive?.()
   if (signer.submitTransaction) {
     const submitted = await submitWithWallet(
       signer.submitTransaction,
@@ -187,6 +189,7 @@ export const sendTx = async (
   const provider = getEthersProvider(broadcastRequest.chainId)
   await lock.acquire(broadcastRequest.chainId)
   try {
+    assertActive?.()
     const { signedTx } = await prepareTx(
       provider,
       from,
@@ -195,9 +198,11 @@ export const sendTx = async (
       broadcastOptions,
       signer,
       broadcastRequest,
+      assertActive,
     )
     // broadcastTransaction returns a response with replacement tracking already
     // set up by ethers; pass undefined for startBlock to use that tracking.
+    assertActive?.()
     const trx = await provider.broadcastTransaction(signedTx)
     const trxMinedPromise = waitForMinedStatus(
       trx,
@@ -358,9 +363,11 @@ async function prepareTx(
   broadcastOptions: BroadcastOptions,
   signer: EVMSigner,
   broadcastRequest: BroadcastRequest,
+  assertActive?: () => void,
 ) {
   const currentNonce = await provider.getTransactionCount(from, "latest")
   const mempoolNonce = await provider.getTransactionCount(from, "pending")
+  assertActive?.()
   //Increase gasPrice by 20% for replacement transactions
   if (!usePendingNonce && currentNonce < mempoolNonce) {
     console.log("Replacing pending transaction with double gas fees and limits")

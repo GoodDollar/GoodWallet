@@ -1,3 +1,4 @@
+import { getSdkError } from "@walletconnect/utils"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const {
@@ -54,12 +55,20 @@ vi.mock("../store/walletConnectDialogStore", () => ({
   openWalletConnectDialog: mockOpenDialog,
 }))
 
+vi.mock("../store/walletConnectStore", () => ({
+  flushWalletConnectLogoutCleanup: vi.fn(),
+}))
+
 vi.mock("@/utils/reownAppKitWrapper", () => ({
   getCloseAfterWCAction: () => false,
 }))
 
 import type { ISigner } from "@/login/types"
 
+import {
+  clearPendingLogoutCleanup,
+  disconnectAllWalletConnectSessions,
+} from "../store/walletConnectLogout"
 import { setupListeners } from "./RequestHandler"
 
 type MockWalletKit = {
@@ -71,6 +80,9 @@ type MockWalletKit = {
   getActiveSessions: ReturnType<typeof vi.fn>
   engine: {
     signClient: {
+      formatAuthMessage: ReturnType<typeof vi.fn>
+      approveSessionAuthenticate: ReturnType<typeof vi.fn>
+      rejectSessionAuthenticate: ReturnType<typeof vi.fn>
       events: {
         on: ReturnType<typeof vi.fn>
         removeListener: ReturnType<typeof vi.fn>
@@ -86,6 +98,7 @@ describe("RequestHandler - Session Proposal", () => {
 
   beforeEach(() => {
     vi.resetAllMocks()
+    clearPendingLogoutCleanup()
     listeners = {}
 
     mockWalletKit = {
@@ -99,6 +112,11 @@ describe("RequestHandler - Session Proposal", () => {
       getActiveSessions: vi.fn(() => ({})),
       engine: {
         signClient: {
+          formatAuthMessage: vi.fn(() => "Test authentication message"),
+          approveSessionAuthenticate: vi.fn(async () => ({
+            session: undefined,
+          })),
+          rejectSessionAuthenticate: vi.fn(async () => {}),
           events: {
             on: vi.fn(),
             removeListener: vi.fn(),
@@ -456,6 +474,97 @@ describe("RequestHandler - Session Proposal", () => {
           message: expect.stringContaining("disconnected"),
         }),
       }),
+    })
+  })
+
+  it("passes topic authorization through to the external signer for deferred work", async () => {
+    const request = signingRequest("personal_sign", mockSigner.EVM.address)
+    const signing = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    mockOpenDialog.mockResolvedValueOnce("accepted")
+    mockSigner.EVM.withOperationGuard = (assertActive) => ({
+      ...mockSigner.EVM,
+      signMessage: async (message) => {
+        signing.resolve()
+        await resume.promise
+        assertActive()
+        return mockSigner.EVM.signMessage(message)
+      },
+    })
+
+    const response = listeners.session_request(request)
+    await signing.promise
+    mockWalletKit.getActiveSessions.mockReturnValue({})
+    resume.resolve()
+    await response
+
+    expect(mockSigner.EVM.signMessage).not.toHaveBeenCalled()
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({
+      topic: request.topic,
+      response: expect.objectContaining({
+        error: expect.objectContaining({
+          message: getSdkError("USER_DISCONNECTED").message,
+        }),
+      }),
+    })
+  })
+
+  const authRequest = {
+    id: 401,
+    params: {
+      authPayload: {
+        chains: ["eip155:1"],
+        domain: "wallet-qa.example",
+        aud: "https://wallet-qa.example",
+        version: "1",
+        nonce: "mockonly",
+        iat: "2026-01-01T00:00:00.000Z",
+      },
+    },
+  }
+
+  it("approves authentication for an unchanged wallet session", async () => {
+    mockOpenDialog.mockResolvedValueOnce("accepted")
+    vi.mocked(mockSigner.EVM.signMessage).mockResolvedValue("0xsignature")
+
+    await listeners.session_authenticate(authRequest)
+
+    expect(
+      mockWalletKit.engine.signClient.approveSessionAuthenticate,
+    ).toHaveBeenCalledExactlyOnceWith({
+      id: authRequest.id,
+      auths: [
+        expect.objectContaining({ s: { t: "eip191", s: "0xsignature" } }),
+      ],
+    })
+    expect(
+      mockWalletKit.engine.signClient.rejectSessionAuthenticate,
+    ).not.toHaveBeenCalled()
+  })
+
+  it("does not use a signature returned after the originating session ends", async () => {
+    const signing = Promise.withResolvers<void>()
+    const signature = Promise.withResolvers<string>()
+    mockOpenDialog.mockResolvedValueOnce("accepted")
+    vi.mocked(mockSigner.EVM.signMessage).mockImplementationOnce(() => {
+      signing.resolve()
+      return signature.promise
+    })
+
+    const authentication = listeners.session_authenticate(authRequest)
+    await signing.promise
+    await disconnectAllWalletConnectSessions()
+    signature.resolve("0xsignature")
+    await authentication
+
+    expect(
+      mockWalletKit.engine.signClient.approveSessionAuthenticate,
+    ).not.toHaveBeenCalled()
+    expect(
+      mockWalletKit.engine.signClient.rejectSessionAuthenticate,
+    ).toHaveBeenCalledExactlyOnceWith({
+      id: authRequest.id,
+      reason: getSdkError("USER_DISCONNECTED"),
     })
   })
 })

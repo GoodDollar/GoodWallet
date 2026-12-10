@@ -15,6 +15,7 @@ import {
   clearPendingLogoutCleanup,
   getWalletConnectLogoutGeneration,
   hasPendingLogoutCleanup,
+  waitForWalletConnectApprovals,
 } from "./walletConnectLogout"
 
 export { isSessionCompatibleWithSigner }
@@ -70,6 +71,11 @@ export const _resetWalletConnectForTesting = () => {
 }
 
 const disconnectAllSessions = async (wallet: WalletKit) => {
+  // An SDK approval may not have published its topic yet. With the logout
+  // marker set no new approvals can start, so drain after these settle.
+  const approvals = waitForWalletConnectApprovals()
+  if (approvals) await approvals
+
   const attempted = new Set<string>()
   while (true) {
     const topics = Object.keys(wallet.getActiveSessions())

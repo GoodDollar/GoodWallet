@@ -382,6 +382,35 @@ describe("ethers-utils", () => {
 
       expect(mockRelease).toHaveBeenCalledWith(request.chainId)
     })
+
+    it("checks authorization again before broadcasting a locally signed Send", async () => {
+      const startedSigning = Promise.withResolvers<void>()
+      const signed = Promise.withResolvers<string>()
+      signer.signTransaction.mockImplementationOnce(() => {
+        startedSigning.resolve()
+        return signed.promise
+      })
+      let active = true
+      const assertActive = () => {
+        if (!active) throw new Error("Session ended")
+      }
+
+      const submitted = sendTx(
+        signer,
+        DEFAULT_GAS_LIMIT,
+        request,
+        options,
+        false,
+        assertActive,
+      )
+      await startedSigning.promise
+      active = false
+      signed.resolve(SIGNED_TX)
+
+      await expect(submitted).rejects.toThrow("Session ended")
+      expect(mockBroadcastTransaction).not.toHaveBeenCalled()
+      expect(mockRelease).toHaveBeenCalledWith(request.chainId)
+    })
   })
 
   // ── external wallet (submitTransaction) ───────────────────────────────

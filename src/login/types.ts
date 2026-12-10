@@ -16,6 +16,8 @@ export type EVMSigner = Pick<
   Address & {
     // Set for external wallets that broadcast themselves; returns the tx hash.
     submitTransaction?: (tx: TransactionRequest) => Promise<string>
+    // External wallets can retain an operation's authorization into their queue.
+    withOperationGuard?: (assertActive: () => void) => EVMSigner
   }
 
 export type BTCSigner = {

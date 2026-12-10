@@ -1,6 +1,8 @@
 import type { Provider, TransactionResponse } from "ethers"
 import { describe, expect, it, vi } from "vitest"
 
+import type { EVMSigner } from "@/login/types"
+
 import { WalletWrapper } from "./WalletWrapper"
 
 const address = "0x1111111111111111111111111111111111111111"
@@ -97,5 +99,27 @@ describe("WalletWrapper.sendTransactionHash", () => {
 
     await expect(wrapper.sendTransactionHash(tx)).resolves.toBe("0xlocalhash")
     expect(sendTransaction).toHaveBeenCalledWith(tx)
+  })
+
+  it("retains the request guard when connecting the wrapper to a provider", async () => {
+    const baseSigner = createSigner()
+    const assertActive = vi.fn()
+    const guardedSubmit = vi.fn(async () => "0xhash")
+    const signer: EVMSigner = {
+      ...baseSigner,
+      submitTransaction: vi.fn(),
+      withOperationGuard: vi.fn(() => ({
+        ...baseSigner,
+        submitTransaction: guardedSubmit,
+      })),
+    }
+    const connected = new WalletWrapper(signer, null, assertActive).connect(
+      {} as Provider,
+    )
+
+    await expect(connected.sendTransactionHash(tx)).resolves.toBe("0xhash")
+    expect(assertActive).toHaveBeenCalled()
+    expect(signer.withOperationGuard).toHaveBeenCalledWith(assertActive)
+    expect(signer.submitTransaction).not.toHaveBeenCalled()
   })
 })
