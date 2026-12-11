@@ -1,5 +1,5 @@
 import type { Jsonify } from "type-fest"
-import { proxy, ref } from "valtio"
+import { ref } from "valtio"
 
 import { getPrivateKeySession } from "@/login/adapters/privatekey"
 import {
@@ -7,8 +7,19 @@ import {
   getReownSession,
   watchReownAccount,
 } from "@/login/reown"
-import type { Addresses, ISigner, ISignerSession } from "@/login/types"
+import type { ISigner, ISignerSession } from "@/login/types"
+import { resetSendDialog } from "@/sections/Send/components/SendConfirmDialog/sendDialogStore"
+import { resetSwapDialog } from "@/sections/Swap/components/SwapDialog/swapDialogStore"
 import { resetWalletConnectDialogs } from "@/sections/WalletConnect/store/walletConnectDialogStore"
+import { disconnectAllWalletConnectSessions } from "@/sections/WalletConnect/store/walletConnectLogout"
+import {
+  clearActivityHistory,
+  initActivityAccount,
+} from "@/stores/transactionHistoryStore"
+
+import { type ReconnectReason, sessionState } from "./state"
+
+export { type ReconnectReason, sessionState } from "./state"
 
 const SIGNER_SESSION_KEY = "SIGNER_SESSION"
 
@@ -61,22 +72,6 @@ const fromJSON = async (
   return null
 }
 
-export type ReconnectReason = "accountChanged" | "restoreFailed"
-
-type SessionState = {
-  session: null | ISignerSession
-  addresses?: Addresses
-  isLoading: boolean
-  reconnectReason?: ReconnectReason
-}
-
-export const sessionState = proxy<SessionState>({
-  session: null,
-  addresses: undefined,
-  isLoading: true,
-  reconnectReason: undefined,
-})
-
 // Bumped on every session change so stale async restores are dropped.
 let sessionVersion = 0
 let stopAccountWatch: (() => void) | undefined
@@ -94,45 +89,53 @@ export const setSession = (session: ISignerSession | null) => {
     }
     sessionState.addresses = addressMap
     sessionState.reconnectReason = undefined
+    initActivityAccount(session.signer.EVM?.address)
   } else {
     sessionState.addresses = undefined
+    // Clear cached history when a session ends so the next account starts fresh.
+    clearActivityHistory()
   }
 
-  if (sessionState.session) {
-    localStorage.setItem(
-      SIGNER_SESSION_KEY,
-      JSON.stringify(sessionState.session),
-    )
-  } else {
-    localStorage.removeItem(SIGNER_SESSION_KEY)
+  if (typeof localStorage !== "undefined") {
+    if (sessionState.session) {
+      localStorage.setItem(
+        SIGNER_SESSION_KEY,
+        JSON.stringify(sessionState.session),
+      )
+    } else {
+      localStorage.removeItem(SIGNER_SESSION_KEY)
+    }
   }
 
   sessionState.isLoading = false
 
   if (session?.type === "REOWN") {
-    stopAccountWatch = watchReownAccount(session.address, () =>
-      endSession("accountChanged"),
+    // Use distinct callbacks so an external wallet disconnect is not reported
+    // as an account change, keeping the reconnect message accurate.
+    stopAccountWatch = watchReownAccount(
+      session.address,
+      () => endSession("accountChanged"),
+      () => endSession("disconnected"),
     )
   }
 }
 
-const disconnectDappSessions = async () => {
-  const { disconnectAllWalletConnectSessions } = await import(
-    "@/sections/WalletConnect/store/walletConnectStore"
-  )
-  await disconnectAllWalletConnectSessions()
-}
-
 const endSession = (reconnectReason?: ReconnectReason) => {
-  resetWalletConnectDialogs()
   const previousSession = sessionState.session
+
+  // Disconnect active dApp sessions on every logout path regardless of session
+  // type, so WalletConnect sessions bound to a local-key signer are also torn
+  // down and cannot silently rebind to a new signer.
+  disconnectAllWalletConnectSessions().catch((error) => {
+    console.error("Failed to disconnect WalletConnect sessions", error)
+  })
+  resetWalletConnectDialogs()
+  resetSwapDialog()
+  resetSendDialog()
   setSession(null)
   sessionState.reconnectReason = reconnectReason
 
   if (previousSession?.type === "REOWN") {
-    disconnectDappSessions().catch((error) => {
-      console.error("Failed to disconnect WalletConnect sessions", error)
-    })
     disconnectReown().catch((error) => {
       console.error("Failed to disconnect Reown session", error)
     })

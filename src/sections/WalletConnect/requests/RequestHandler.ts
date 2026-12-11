@@ -16,108 +16,96 @@ import type { ISigner } from "@/login/types"
 import { getCloseAfterWCAction } from "@/utils/reownAppKitWrapper"
 
 import {
-  BIP122_CHAINS,
   BIP122_MAINNET_CAIP2,
   BIP122_SIGNING_METHODS,
   BIP122_TESTNET_CAIP2,
 } from "../data/BIP122Data"
 import { EIP155_CHAINS, EIP155_SIGNING_METHODS } from "../data/EIP155Data"
 import { EIP5792_METHODS } from "../data/EIP5792Data"
-import { SOLANA_CHAINS, SOLANA_SIGNING_METHODS } from "../data/SolanaData"
+import { SOLANA_SIGNING_METHODS } from "../data/SolanaData"
 import { openWalletConnectDialog } from "../store/walletConnectDialogStore"
+import {
+  getWalletConnectLogoutGeneration,
+  trackWalletConnectApproval,
+} from "../store/walletConnectLogout"
 import { getInternalChainId } from "../utils/HelperUtils"
+import { isSessionCompatibleWithSigner } from "../utils/sessionValidation"
+import {
+  getEip155Methods,
+  getSupportedNamespaces,
+  isExternalWallet,
+} from "../utils/supportedNamespaces"
 import { WalletWrapper } from "../utils/WalletWrapper"
 import { approveBIP122Request } from "./BIP122RequestHandlerUtil"
 import { approveEIP155Request } from "./EIP155RequestHandlerUtil"
 import { approveEIP5792Request } from "./EIP5792RequestHandlerUtil"
 import { approveSolanaRequest } from "./SolanaRequestHandlerUtil"
 
-// External wallets broadcast themselves, so raw-signing methods are not offered.
-const RAW_SIGNING_METHODS = new Set<string>([
-  EIP155_SIGNING_METHODS.ETH_SIGN_TRANSACTION,
-  EIP155_SIGNING_METHODS.ETH_SEND_RAW_TRANSACTION,
-])
-
-const isExternalWallet = (signer: ISigner) => !!signer.EVM.submitTransaction
-
-const getEip155Methods = (signer: ISigner) =>
-  Object.values(EIP155_SIGNING_METHODS).filter(
-    (method) => !isExternalWallet(signer) || !RAW_SIGNING_METHODS.has(method),
-  )
-
-type SupportedNamespace = {
-  chains: string[]
-  methods: string[]
-  events: string[]
-  accounts: string[]
-}
-
-const getSupportedNamespaces = (signer: ISigner) => {
-  const namespaces: Record<string, SupportedNamespace> = {
-    eip155: {
-      chains: EIP155_CHAINS,
-      methods: getEip155Methods(signer),
-      events: ["accountsChanged", "chainChanged"],
-      accounts: EIP155_CHAINS.map((chain) => `${chain}:${signer.EVM.address}`),
-    },
-  }
-
-  const solanaChains: string[] = []
-  const solanaAccounts: string[] = []
-  for (const [internalChainId, walletConnectChainId] of SOLANA_CHAINS) {
-    const chain = AVAILABLE_CHAINS.get(internalChainId)
-    const address = chain && signer[chain.family]?.address
-    if (!address) continue
-    solanaChains.push(walletConnectChainId)
-    solanaAccounts.push(`${walletConnectChainId}:${address}`)
-  }
-  if (solanaAccounts.length > 0) {
-    namespaces.solana = {
-      chains: solanaChains,
-      methods: Object.values(SOLANA_SIGNING_METHODS),
-      events: [],
-      accounts: solanaAccounts,
-    }
-  }
-
-  if (signer.BTC) {
-    const bitcoinAccounts = [`${BIP122_MAINNET_CAIP2}:${signer.BTC.address}`]
-    if (signer.BTC_TESTNET) {
-      bitcoinAccounts.push(
-        `${BIP122_TESTNET_CAIP2}:${signer.BTC_TESTNET.address}`,
-      )
-    }
-    namespaces.bip122 = {
-      chains: Array.from(BIP122_CHAINS.values()),
-      methods: Object.values(BIP122_SIGNING_METHODS),
-      events: [],
-      accounts: bitcoinAccounts,
-    }
-  }
-
-  return namespaces
-}
+export { getEip155Methods, getSupportedNamespaces, isExternalWallet }
 
 export const setupListeners = (
   getSigner: () => ISigner,
   walletConnectInstance: WalletKit,
   refreshSessions: () => void,
 ) => {
+  const getSignerScope = () => {
+    const signer = getSigner()
+    const generation = getWalletConnectLogoutGeneration()
+    const isActive = () => {
+      if (generation !== getWalletConnectLogoutGeneration()) return false
+      try {
+        return getSigner() === signer
+      } catch {
+        return false
+      }
+    }
+    const assertActive = () => {
+      if (!isActive()) throw new Error(getSdkError("USER_DISCONNECTED").message)
+    }
+    return { signer, isActive, assertActive }
+  }
+
   const onSessionProposal = async (
     proposal: SignClientTypes.EventArguments["session_proposal"],
   ) => {
-    const signer = getSigner()
+    let signerScope: ReturnType<typeof getSignerScope>
+    try {
+      signerScope = getSignerScope()
+    } catch {
+      try {
+        await walletConnectInstance.rejectSession({
+          id: proposal.id,
+          reason: getSdkError("USER_REJECTED"),
+        })
+      } catch (error) {
+        console.error("Failed to reject session proposal", error)
+      }
+      return
+    }
+    const { signer, isActive, assertActive } = signerScope
     const requiredChainIds: string[] = []
     const optionalChainIds: string[] = []
     const methods: string[] = []
-    Object.values(proposal.params.requiredNamespaces).map((namespaces) => {
-      requiredChainIds.push(...(namespaces.chains ?? []))
-      methods.push(...namespaces.methods)
-    })
-    Object.values(proposal.params.optionalNamespaces).map((namespaces) => {
-      optionalChainIds.push(...(namespaces.chains ?? []))
-      methods.push(...namespaces.methods)
-    })
+    Object.entries(proposal.params.requiredNamespaces ?? {}).forEach(
+      ([nsKey, namespaces]) => {
+        const chains = namespaces.chains ? [...namespaces.chains] : []
+        if (nsKey.includes(":") && !chains.includes(nsKey)) {
+          chains.push(nsKey)
+        }
+        requiredChainIds.push(...chains)
+        methods.push(...namespaces.methods)
+      },
+    )
+    Object.entries(proposal.params.optionalNamespaces ?? {}).forEach(
+      ([nsKey, namespaces]) => {
+        const chains = namespaces.chains ? [...namespaces.chains] : []
+        if (nsKey.includes(":") && !chains.includes(nsKey)) {
+          chains.push(nsKey)
+        }
+        optionalChainIds.push(...chains)
+        methods.push(...namespaces.methods)
+      },
+    )
 
     const safeIsChainSupported = (chainId: string) => {
       try {
@@ -154,6 +142,63 @@ export const setupListeners = (
         methods,
         response: "error",
       })
+      // Reject the proposal so the dApp is not left pending until expiry.
+      // Required namespaces that include unsupported chains are rejected with
+      // UNSUPPORTED_CHAINS; unsupported optional namespaces are silently omitted
+      // by buildApprovedNamespaces, so they never reach here.
+      try {
+        await walletConnectInstance.rejectSession({
+          id: proposal.id,
+          reason: getSdkError("UNSUPPORTED_CHAINS"),
+        })
+      } catch (error) {
+        console.error("Failed to reject session proposal", error)
+      }
+      closeWindowAfterWCRequestFullfilled()
+      return
+    }
+
+    const supportedNamespaces = getSupportedNamespaces(signer)
+    const nonSupportedMethods: string[] = []
+
+    for (const [nsKey, nsConfig] of Object.entries(
+      proposal.params.requiredNamespaces ?? {},
+    )) {
+      const ns = nsKey.includes(":") ? nsKey.split(":")[0] : nsKey
+      const supportedNs = supportedNamespaces[nsKey] ?? supportedNamespaces[ns]
+      if (!supportedNs) {
+        nonSupportedMethods.push(...(nsConfig.methods ?? []))
+      } else {
+        for (const method of nsConfig.methods ?? []) {
+          if (!supportedNs.methods.includes(method)) {
+            nonSupportedMethods.push(method)
+          }
+        }
+      }
+    }
+
+    if (nonSupportedMethods.length > 0) {
+      openWalletConnectDialog({
+        type: "error",
+        errorText: `Methods not supported: ${nonSupportedMethods.join(", ")}`,
+        acceptBtnText: "Ok",
+      })
+      captureEvent({
+        type: AnalyticsEventTypes.WalletConnectSessionProposal,
+        origin: proposal.verifyContext.verified.origin,
+        chainIds,
+        methods,
+        response: "error",
+      })
+      try {
+        await walletConnectInstance.rejectSession({
+          id: proposal.id,
+          reason: getSdkError("UNSUPPORTED_METHODS"),
+        })
+      } catch (error) {
+        console.error("Failed to reject session proposal", error)
+      }
+      closeWindowAfterWCRequestFullfilled()
       return
     }
 
@@ -170,11 +215,15 @@ export const setupListeners = (
           proposal: proposal.params,
           supportedNamespaces: getSupportedNamespaces(signer),
         })
-        await walletConnectInstance.approveSession({
-          id: proposal.id,
-          namespaces: approvedNamespaces,
+        await trackWalletConnectApproval(() => {
+          assertActive()
+          return walletConnectInstance.approveSession({
+            id: proposal.id,
+            namespaces: approvedNamespaces,
+          })
         })
       } catch (error) {
+        if (!isActive()) return
         openWalletConnectDialog({
           type: "error",
           errorText:
@@ -191,6 +240,7 @@ export const setupListeners = (
           response: "error",
         })
       }
+      if (!isActive()) return
       refreshSessions()
     } else {
       walletConnectInstance.rejectSession({
@@ -241,7 +291,18 @@ export const setupListeners = (
     let responseStatus: "accepted" | "rejected" | "error" = "accepted"
 
     try {
-      const signer = getSigner()
+      const { signer, isActive } = getSignerScope()
+      const isRequestActive = () => {
+        if (!isActive()) return false
+        const session = walletConnectInstance.getActiveSessions()[topic]
+        return !!session && isSessionCompatibleWithSigner(session, signer)
+      }
+      const assertRequestActive = () => {
+        if (!isRequestActive()) {
+          throw new Error(getSdkError("USER_DISCONNECTED").message)
+        }
+      }
+      assertRequestActive()
       const type = getSupportedMethods(signer).get(request.method)
       if (!type) {
         throw new Error(`The method ${request.method} is not supported`)
@@ -260,6 +321,10 @@ export const setupListeners = (
         )
         return
       }
+
+      // The topic can be pruned during approval, or later in the wallet queue.
+      assertRequestActive()
+
       responseStatus = "accepted"
       switch (type) {
         case "eip5792":
@@ -267,7 +332,7 @@ export const setupListeners = (
           break
         case "eip155":
           response = await approveEIP155Request(
-            new WalletWrapper(signer.EVM),
+            new WalletWrapper(signer.EVM, null, assertRequestActive),
             requestEvent,
           )
           break
@@ -294,6 +359,24 @@ export const setupListeners = (
           break
         }
       }
+
+      // A prompt can finish after revocation. Don't release its signature,
+      // but preserve successful broadcast results so dApps don't retry them.
+      const broadcastsTransaction =
+        request.method === EIP155_SIGNING_METHODS.ETH_SEND_TRANSACTION ||
+        request.method === BIP122_SIGNING_METHODS.BIP122_SEND_TRANSACTION
+      if (
+        response &&
+        "result" in response &&
+        !broadcastsTransaction &&
+        !isRequestActive()
+      ) {
+        responseStatus = "error"
+        response = formatJsonRpcError(
+          requestEvent.id,
+          getSdkError("USER_DISCONNECTED").message,
+        )
+      }
     } catch (error) {
       responseStatus = "error"
       const errorMessage =
@@ -306,10 +389,15 @@ export const setupListeners = (
       response = formatJsonRpcError(requestEvent.id, errorMessage)
     } finally {
       if (response) {
-        walletConnectInstance.respondSessionRequest({
-          topic,
-          response,
-        })
+        // A revoked topic may no longer be able to receive even an error.
+        try {
+          await walletConnectInstance.respondSessionRequest({ topic, response })
+        } catch (error) {
+          console.error(
+            "Failed to respond to WalletConnect session request",
+            error,
+          )
+        }
       }
 
       captureEvent({
@@ -342,68 +430,86 @@ export const setupListeners = (
   const onSessionAuthenticate = async (
     authRequest: SignClientTypes.EventArguments["session_authenticate"],
   ) => {
-    const evmWalletWrapper = new WalletWrapper(getSigner().EVM)
-    const authPayload = populateAuthPayload({
-      authPayload: authRequest?.params?.authPayload,
-      chains: EIP155_CHAINS,
-      methods: getEip155Methods(getSigner()),
-    })
-
-    const address = evmWalletWrapper.address
-    const messagesToSign: { message: string; iss: string }[] = []
-    authPayload.chains.forEach((chain) => {
-      const iss = `${chain}:${address}`
-      const message = walletConnectInstance.engine.signClient.formatAuthMessage(
-        {
-          request: authPayload,
-          iss,
-        },
-      )
-      messagesToSign.push({
-        message,
-        iss,
-      })
-    })
-
-    const status = await openWalletConnectDialog({
-      type: "generic",
-      title: "Session Authenticate",
-      bodyText:
-        messagesToSign.length > 1
-          ? `${messagesToSign.length} chains`
-          : messagesToSign[0].message,
-      acceptBtnText: "Approve",
-      rejectBtnText: "Reject",
-    })
-    if (status === "accepted") {
-      const signedAuths = []
-      for (const message of messagesToSign) {
-        const signature = await evmWalletWrapper.signMessage(message.message)
-        const signedCacao = buildAuthObject(
-          authPayload,
-          {
-            t: "eip191",
-            s: signature,
-          },
-          message.iss,
-        )
-        signedAuths.push(signedCacao)
+    const signClient = walletConnectInstance.engine.signClient
+    let isActive = () => false
+    const rejectAuthentication = async () => {
+      try {
+        await signClient.rejectSessionAuthenticate({
+          id: authRequest.id,
+          reason: getSdkError(
+            isActive() ? "USER_REJECTED" : "USER_DISCONNECTED",
+          ),
+        })
+      } catch (error) {
+        console.error("Failed to reject WalletConnect authentication", error)
       }
-      await walletConnectInstance.engine.signClient.approveSessionAuthenticate({
-        id: authRequest.id,
-        auths: signedAuths,
-      })
-
-      refreshSessions()
-    } else {
-      await walletConnectInstance.engine.signClient.rejectSessionAuthenticate({
-        id: authRequest.id,
-        reason: getSdkError("USER_REJECTED"),
-      })
     }
+
+    let response: "accepted" | "rejected" = "rejected"
+    try {
+      const scope = getSignerScope()
+      isActive = scope.isActive
+      const wallet = new WalletWrapper(
+        scope.signer.EVM,
+        null,
+        scope.assertActive,
+      )
+      const authPayload = populateAuthPayload({
+        authPayload: authRequest.params.authPayload,
+        chains: EIP155_CHAINS,
+        methods: getEip155Methods(scope.signer),
+      })
+      const messagesToSign = authPayload.chains.map((chain) => {
+        const iss = `${chain}:${wallet.address}`
+        return {
+          iss,
+          message: signClient.formatAuthMessage({
+            request: authPayload,
+            iss,
+          }),
+        }
+      })
+      const status = await openWalletConnectDialog({
+        type: "generic",
+        title: "Session Authenticate",
+        bodyText:
+          messagesToSign.length > 1
+            ? `${messagesToSign.length} chains`
+            : messagesToSign[0].message,
+        acceptBtnText: "Approve",
+        rejectBtnText: "Reject",
+      })
+      if (status !== "accepted") {
+        await rejectAuthentication()
+      } else {
+        const signedAuths: ReturnType<typeof buildAuthObject>[] = []
+        for (const { message, iss } of messagesToSign) {
+          const signature = await wallet.signMessage(message)
+          scope.assertActive()
+          signedAuths.push(
+            buildAuthObject(authPayload, { t: "eip191", s: signature }, iss),
+          )
+        }
+        await trackWalletConnectApproval(() => {
+          scope.assertActive()
+          return signClient.approveSessionAuthenticate({
+            id: authRequest.id,
+            auths: signedAuths,
+          })
+        })
+        if (!isActive()) return
+        refreshSessions()
+        response = "accepted"
+      }
+    } catch (error) {
+      if (isActive())
+        console.error("WalletConnect authentication failed", error)
+      await rejectAuthentication()
+    }
+    if (!isActive()) return
     captureEvent({
       type: AnalyticsEventTypes.WalletConnectSessionAuthenticate,
-      response: status === "accepted" ? "accepted" : "rejected",
+      response,
     })
     closeWindowAfterWCRequestFullfilled()
   }

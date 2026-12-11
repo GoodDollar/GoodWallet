@@ -30,6 +30,14 @@ export type BroadcastOptions =
 export type BroadcastResult = {
   txResponse: TransactionResponse
   txReceipt: TransactionReceipt | null
+  originalTxResponse?: TransactionResponse
+}
+
+export type VerifiedWalletSubmission = {
+  hash: string
+  chainId: number
+  from: string
+  nonce: number
 }
 
 export type RpcUrls = Record<string, string>

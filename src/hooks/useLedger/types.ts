@@ -13,5 +13,9 @@ export type Tx = {
   gas?: string
   tokenAddress: string
   method?: string
+  status?: "submitted-unconfirmed"
+  verifiedSubmission?: VerifiedWalletSubmission
   txDirection: TxDirection
 }
+
+import type { VerifiedWalletSubmission } from "@/ethers-utils/types"
