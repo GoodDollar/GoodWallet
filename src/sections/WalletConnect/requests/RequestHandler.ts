@@ -68,7 +68,21 @@ export const setupListeners = (
   const onSessionProposal = async (
     proposal: SignClientTypes.EventArguments["session_proposal"],
   ) => {
-    const { signer, isActive, assertActive } = getSignerScope()
+    let signerScope: ReturnType<typeof getSignerScope>
+    try {
+      signerScope = getSignerScope()
+    } catch {
+      try {
+        await walletConnectInstance.rejectSession({
+          id: proposal.id,
+          reason: getSdkError("USER_REJECTED"),
+        })
+      } catch (error) {
+        console.error("Failed to reject session proposal", error)
+      }
+      return
+    }
+    const { signer, isActive, assertActive } = signerScope
     const requiredChainIds: string[] = []
     const optionalChainIds: string[] = []
     const methods: string[] = []

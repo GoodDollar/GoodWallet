@@ -150,6 +150,31 @@ describe("RequestHandler - Session Proposal", () => {
     setupListeners(() => mockSigner, mockWalletKit as never, vi.fn())
   })
 
+  it.each([
+    { outcome: "resolves", error: undefined },
+    { outcome: "rejects", error: new Error("Failed to send rejection") },
+  ])("handles a proposal without an active signer when rejectSession $outcome", async ({
+    error,
+  }) => {
+    setupListeners(
+      () => {
+        throw new Error("No active wallet session")
+      },
+      mockWalletKit as never,
+      vi.fn(),
+    )
+    if (error) mockRejectSession.mockRejectedValueOnce(error)
+
+    const proposal = { id: 12345 }
+    await expect(listeners.session_proposal(proposal)).resolves.toBeUndefined()
+    expect(mockRejectSession).toHaveBeenCalledExactlyOnceWith({
+      id: proposal.id,
+      reason: getSdkError("USER_REJECTED"),
+    })
+    expect(mockApproveSession).not.toHaveBeenCalled()
+    expect(mockOpenDialog).not.toHaveBeenCalled()
+  })
+
   it("rejects session proposal with UNSUPPORTED_CHAINS when required chains are not supported", async () => {
     const onSessionProposal = listeners.session_proposal
     expect(onSessionProposal).toBeDefined()
