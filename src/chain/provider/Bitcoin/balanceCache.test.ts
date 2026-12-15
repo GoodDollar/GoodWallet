@@ -362,4 +362,34 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
       expect.any(Object),
     )
   })
+
+  it("clearUtxoBalanceCache resets backoff so next check immediately fetches again", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://mempool.space/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            chain_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+            mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+          }),
+        }
+      }
+      return { ok: false }
+    })
+
+    const btcProvider = getBitcoinProvider(BITCOIN_FAMILY)
+    const btcTokens = makeTokensOfChain(BITCOIN_CHAIN_ID, "BTC")
+
+    await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Normally skipped within 1h
+    await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // After clearing cache (e.g. manual force-refresh), immediately fetches again
+    clearUtxoBalanceCache()
+    await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
 })
