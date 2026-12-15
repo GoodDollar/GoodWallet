@@ -26,9 +26,11 @@ import {
   expireUtxoCache,
   fetchAndCacheUtxoBalance,
   getCachedUtxoBalance,
+  getCachedUtxoHistory,
   getUtxoBalanceValue,
   setCachedUtxoBalance,
   setCachedUtxoHistory,
+  shouldFetchUtxoBalance,
   shouldFetchUtxoHistory,
   ZERO_BALANCE_BACKOFF_INTERVALS_MS,
   ZERO_BALANCE_REFRESH_INTERVAL_MS,
@@ -500,5 +502,89 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
     expect(shouldFetchUtxoHistory(DOGE_FAMILY, "doge-addr", t0 + 1000)).toBe(
       true,
     )
+  })
+
+  it("ignores pre-expiry in-flight responses and starts a fresh request after expireUtxoCache", async () => {
+    let resolveStale!: (value: unknown) => void
+    const stalePromise = new Promise((resolve) => {
+      resolveStale = resolve
+    })
+
+    let callNum = 0
+    fetchMock.mockImplementation(async () => {
+      callNum += 1
+      if (callNum === 1) {
+        return stalePromise
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          chain_stats: { funded_txo_sum: 200_000_000, spent_txo_sum: 0 },
+          mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+        }),
+      }
+    })
+
+    setCachedUtxoBalance(BITCOIN_FAMILY, "btc-addr", 0, 0, Date.now())
+    const pendingOld = fetchAndCacheUtxoBalance(BITCOIN_FAMILY, "btc-addr")
+
+    // Swap completes while routine poll is pending -> expires cache
+    expireUtxoCache(BITCOIN_FAMILY, "btc-addr")
+
+    // New post-expiry fetch must NOT reuse the pre-expiry promise
+    const freshPromise = fetchAndCacheUtxoBalance(BITCOIN_FAMILY, "btc-addr")
+
+    // Resolve the stale zero-balance response
+    resolveStale({
+      ok: true,
+      json: async () => ({
+        chain_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+        mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+      }),
+    })
+
+    await pendingOld
+    const fresh = await freshPromise
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fresh).toBeDefined()
+    if (fresh) {
+      expect(getUtxoBalanceValue(fresh)).toBe(2)
+      expect(fresh.expired).toBe(false)
+    }
+  })
+
+  it("falls back to expired memory entries when localStorage write fails during expireUtxoCache", () => {
+    const store = new Map<string, string>()
+    const localStorageMock = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v)
+      },
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+    }
+    vi.stubGlobal("window", {})
+    vi.stubGlobal("localStorage", localStorageMock)
+
+    const t0 = Date.now()
+    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 0, 0, t0)
+    setCachedUtxoHistory(DOGE_FAMILY, "doge-addr", [], t0, {
+      incoming: 0,
+      outgoing: 0,
+    })
+
+    // Simulate storage write failure (e.g. quota exceeded) during expiry
+    localStorageMock.setItem = () => {
+      throw new Error("QuotaExceededError")
+    }
+
+    expireUtxoCache(DOGE_FAMILY, "doge-addr")
+
+    expect(getCachedUtxoBalance(DOGE_FAMILY, "doge-addr")?.expired).toBe(true)
+    expect(getCachedUtxoHistory(DOGE_FAMILY, "doge-addr")?.expired).toBe(true)
+    expect(shouldFetchUtxoBalance(DOGE_FAMILY, "doge-addr", t0)).toBe(true)
+    expect(shouldFetchUtxoHistory(DOGE_FAMILY, "doge-addr", t0)).toBe(true)
   })
 })

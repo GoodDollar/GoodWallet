@@ -40,8 +40,15 @@ const memoryCache = new Map<string, CachedUtxoBalance>()
 const historyMemoryCache = new Map<string, CachedUtxoHistory>()
 const inFlightBalanceRequests = new Map<
   string,
-  Promise<CachedUtxoBalance | undefined>
+  { generation: number; promise: Promise<CachedUtxoBalance | undefined> }
 >()
+const failedBalanceStorageKeys = new Set<string>()
+const failedHistoryStorageKeys = new Set<string>()
+let globalGeneration = 0
+const keyGenerations = new Map<string, number>()
+
+const getGeneration = (key: string) =>
+  globalGeneration + (keyGenerations.get(key) ?? 0)
 
 const getCacheKey = (family: SUPPORTED_UTXO_FAMILIES, address: string) =>
   `${family}:${address}`
@@ -63,14 +70,19 @@ const readStorage = <T>(storageKey: string): Record<string, T> => {
   }
 }
 
-const writeStorage = <T>(storageKey: string, data: Record<string, T>) => {
+const writeStorage = <T>(
+  storageKey: string,
+  data: Record<string, T>,
+): boolean => {
   try {
     if (typeof window === "undefined" || typeof localStorage === "undefined") {
-      return
+      return true
     }
     localStorage.setItem(storageKey, JSON.stringify(data))
+    return true
   } catch {
     // Ignore storage quota / privacy mode errors
+    return false
   }
 }
 
@@ -80,6 +92,10 @@ export const getCachedUtxoBalance = (
 ): CachedUtxoBalance | undefined => {
   const key = getCacheKey(family, address)
   const fromMemory = memoryCache.get(key)
+  if (failedBalanceStorageKeys.has(key)) {
+    return fromMemory
+  }
+
   const stored = readStorage<CachedUtxoBalance>(STORAGE_KEY)[key]
 
   const isValidStored =
@@ -89,7 +105,11 @@ export const getCachedUtxoBalance = (
     typeof stored.timestamp === "number"
 
   if (isValidStored) {
-    if (!fromMemory || stored.timestamp >= fromMemory.timestamp) {
+    if (
+      !fromMemory ||
+      stored.timestamp > fromMemory.timestamp ||
+      (stored.timestamp === fromMemory.timestamp && !fromMemory.expired)
+    ) {
       memoryCache.set(key, stored)
       return stored
     }
@@ -129,7 +149,11 @@ export const setCachedUtxoBalance = (
 
   const storage = readStorage<CachedUtxoBalance>(STORAGE_KEY)
   storage[key] = entry
-  writeStorage(STORAGE_KEY, storage)
+  if (writeStorage(STORAGE_KEY, storage)) {
+    failedBalanceStorageKeys.delete(key)
+  } else {
+    failedBalanceStorageKeys.add(key)
+  }
 
   return entry
 }
@@ -242,14 +266,18 @@ export const fetchAndCacheUtxoBalance = async (
   address: string,
 ): Promise<CachedUtxoBalance | undefined> => {
   const key = getCacheKey(family, address)
+  const requestGeneration = getGeneration(key)
   const existingRequest = inFlightBalanceRequests.get(key)
-  if (existingRequest) {
-    return existingRequest
+  if (existingRequest && existingRequest.generation === requestGeneration) {
+    return existingRequest.promise
   }
 
   const requestStartedAt = Date.now()
   const request = (async () => {
     const freeResult = await fetchFreePublicUtxoBalance(family, address)
+    if (getGeneration(key) !== requestGeneration) {
+      return getCachedUtxoBalance(family, address)
+    }
     if (freeResult) {
       return setCachedUtxoBalance(
         family,
@@ -270,11 +298,18 @@ export const fetchAndCacheUtxoBalance = async (
       },
     )
 
+    if (getGeneration(key) !== requestGeneration) {
+      return getCachedUtxoBalance(family, address)
+    }
+
     if (!res.ok) {
       return undefined
     }
 
     const resJson = (await res.json()) as Partial<ParsedBalanceSchema>
+    if (getGeneration(key) !== requestGeneration) {
+      return getCachedUtxoBalance(family, address)
+    }
     if (
       typeof resJson?.incoming !== "number" ||
       typeof resJson?.outgoing !== "number"
@@ -291,11 +326,16 @@ export const fetchAndCacheUtxoBalance = async (
     )
   })()
 
-  inFlightBalanceRequests.set(key, request)
+  inFlightBalanceRequests.set(key, {
+    generation: requestGeneration,
+    promise: request,
+  })
   try {
     return await request
   } finally {
-    inFlightBalanceRequests.delete(key)
+    if (inFlightBalanceRequests.get(key)?.promise === request) {
+      inFlightBalanceRequests.delete(key)
+    }
   }
 }
 
@@ -305,6 +345,10 @@ export const getCachedUtxoHistory = (
 ): CachedUtxoHistory | undefined => {
   const key = getCacheKey(family, address)
   const fromMemory = historyMemoryCache.get(key)
+  if (failedHistoryStorageKeys.has(key)) {
+    return fromMemory
+  }
+
   const stored = readStorage<CachedUtxoHistory>(HISTORY_STORAGE_KEY)[key]
 
   if (
@@ -312,7 +356,11 @@ export const getCachedUtxoHistory = (
     Array.isArray(stored.txs) &&
     typeof stored.timestamp === "number"
   ) {
-    if (!fromMemory || stored.timestamp >= fromMemory.timestamp) {
+    if (
+      !fromMemory ||
+      stored.timestamp > fromMemory.timestamp ||
+      (stored.timestamp === fromMemory.timestamp && !fromMemory.expired)
+    ) {
       historyMemoryCache.set(key, stored)
       return stored
     }
@@ -340,7 +388,11 @@ export const setCachedUtxoHistory = (
 
   const storage = readStorage<CachedUtxoHistory>(HISTORY_STORAGE_KEY)
   storage[key] = entry
-  writeStorage(HISTORY_STORAGE_KEY, storage)
+  if (writeStorage(HISTORY_STORAGE_KEY, storage)) {
+    failedHistoryStorageKeys.delete(key)
+  } else {
+    failedHistoryStorageKeys.add(key)
+  }
 
   return entry
 }
@@ -384,15 +436,25 @@ export const expireUtxoCache = (
 ) => {
   const targetKey = family && address ? getCacheKey(family, address) : undefined
 
+  if (targetKey) {
+    keyGenerations.set(targetKey, (keyGenerations.get(targetKey) ?? 0) + 1)
+    inFlightBalanceRequests.delete(targetKey)
+  } else {
+    globalGeneration += 1
+    inFlightBalanceRequests.clear()
+  }
+
   const expireBalanceEntry = (entry: CachedUtxoBalance): CachedUtxoBalance => ({
     ...entry,
     zeroBalanceChecks: 0,
     expired: true,
   })
 
+  const expiredBalanceKeys: string[] = []
   for (const [key, entry] of memoryCache.entries()) {
     if (!targetKey || key === targetKey) {
       memoryCache.set(key, expireBalanceEntry(entry))
+      expiredBalanceKeys.push(key)
     }
   }
   const balanceStorage = readStorage<CachedUtxoBalance>(STORAGE_KEY)
@@ -401,11 +463,20 @@ export const expireUtxoCache = (
     if (!targetKey || key === targetKey) {
       balanceStorage[key] = expireBalanceEntry(entry)
       memoryCache.set(key, balanceStorage[key])
+      expiredBalanceKeys.push(key)
       balanceChanged = true
     }
   }
   if (balanceChanged) {
-    writeStorage(STORAGE_KEY, balanceStorage)
+    if (writeStorage(STORAGE_KEY, balanceStorage)) {
+      for (const key of expiredBalanceKeys) {
+        failedBalanceStorageKeys.delete(key)
+      }
+    } else {
+      for (const key of expiredBalanceKeys) {
+        failedBalanceStorageKeys.add(key)
+      }
+    }
   }
 
   const expireHistoryEntry = (entry: CachedUtxoHistory): CachedUtxoHistory => ({
@@ -413,9 +484,11 @@ export const expireUtxoCache = (
     expired: true,
   })
 
+  const expiredHistoryKeys: string[] = []
   for (const [key, entry] of historyMemoryCache.entries()) {
     if (!targetKey || key === targetKey) {
       historyMemoryCache.set(key, expireHistoryEntry(entry))
+      expiredHistoryKeys.push(key)
     }
   }
   const historyStorage = readStorage<CachedUtxoHistory>(HISTORY_STORAGE_KEY)
@@ -424,18 +497,30 @@ export const expireUtxoCache = (
     if (!targetKey || key === targetKey) {
       historyStorage[key] = expireHistoryEntry(entry)
       historyMemoryCache.set(key, historyStorage[key])
+      expiredHistoryKeys.push(key)
       historyChanged = true
     }
   }
   if (historyChanged) {
-    writeStorage(HISTORY_STORAGE_KEY, historyStorage)
+    if (writeStorage(HISTORY_STORAGE_KEY, historyStorage)) {
+      for (const key of expiredHistoryKeys) {
+        failedHistoryStorageKeys.delete(key)
+      }
+    } else {
+      for (const key of expiredHistoryKeys) {
+        failedHistoryStorageKeys.add(key)
+      }
+    }
   }
 }
 
 export const clearUtxoBalanceCache = () => {
+  globalGeneration += 1
   memoryCache.clear()
   historyMemoryCache.clear()
   inFlightBalanceRequests.clear()
+  failedBalanceStorageKeys.clear()
+  failedHistoryStorageKeys.clear()
   try {
     if (typeof window !== "undefined" && typeof localStorage !== "undefined") {
       localStorage.removeItem(STORAGE_KEY)
