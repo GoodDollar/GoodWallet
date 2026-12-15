@@ -15,6 +15,7 @@ import { dogeNetwork, dogeTestNetwork } from "@/login/adapters/bitcoinNetworks"
 
 import {
   fetchAndCacheUtxoBalance,
+  getCachedUtxoBalance,
   getUtxoBalanceValue,
   shouldFetchUtxoBalance,
 } from "./balanceCache"
@@ -103,9 +104,11 @@ export const getBitcoinProvider = (
         return amountsForChain
       }
 
-      const balanceEntry = await fetchAndCacheUtxoBalance(family, address)
+      const balanceEntry =
+        (await fetchAndCacheUtxoBalance(family, address)) ??
+        getCachedUtxoBalance(family, address)
       if (!balanceEntry) {
-        return amountsForChain
+        throw new Error(`Failed to fetch balance for ${address} on ${family}`)
       }
 
       const balance = getUtxoBalanceValue(balanceEntry)

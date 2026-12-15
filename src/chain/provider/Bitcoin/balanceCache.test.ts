@@ -232,7 +232,9 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
     const dogeProvider = getBitcoinProvider(DOGE_FAMILY)
     const dogeTokens = makeTokensOfChain(DOGE_CHAIN_ID, "DOGE")
 
-    await dogeProvider.getAmounts(DOGE_CHAIN_ID, dogeTokens, "doge-addr")
+    await expect(
+      dogeProvider.getAmounts(DOGE_CHAIN_ID, dogeTokens, "doge-addr"),
+    ).rejects.toThrow("Failed to fetch balance for doge-addr on DOGE")
     const second = await dogeProvider.getAmounts(
       DOGE_CHAIN_ID,
       dogeTokens,
@@ -657,5 +659,87 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
       expect.stringContaining("/api/chains/"),
       expect.anything(),
     )
+  })
+
+  it("retains cached balance during an outage when all balance APIs fail", async () => {
+    setCachedUtxoBalance(BITCOIN_FAMILY, "btc-addr", 3, 1, Date.now())
+    fetchMock.mockResolvedValue({ ok: false, status: 503 })
+
+    const btcProvider = getBitcoinProvider(BITCOIN_FAMILY)
+    const amounts = await btcProvider.getAmounts(
+      BITCOIN_CHAIN_ID,
+      makeTokensOfChain(BITCOIN_CHAIN_ID, "BTC"),
+      "btc-addr",
+    )
+
+    expect(amounts.get(BITCOIN_NATIVE_ADDRESS)?.toString()).toBe("2.0")
+  })
+
+  it("discards superseded pre-expiry /history responses when expireUtxoCache runs in-flight", async () => {
+    let resolveStaleHistory!: (value: unknown) => void
+    const staleHistoryPromise = new Promise((resolve) => {
+      resolveStaleHistory = resolve
+    })
+
+    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 1, 1, Date.now(), 3)
+
+    let historyCalls = 0
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/history")) {
+        historyCalls += 1
+        if (historyCalls === 1) {
+          return staleHistoryPromise
+        }
+        return {
+          ok: true,
+          json: async () => [
+            {
+              hash: "tx-fresh",
+              time: 1700000100,
+              inputs: [{ coin: { address: "sender", value: 100000000 } }],
+              outputs: [{ address: "doge-addr", value: 100000000 }],
+            },
+          ],
+        }
+      }
+      if (url.startsWith("https://api.blockcypher.com/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            total_received: 100_000_000,
+            total_sent: 100_000_000,
+          }),
+        }
+      }
+      return { ok: false }
+    })
+
+    const oldHistoryPromise = getAllBitcoinTransactions(
+      DOGE_FAMILY,
+      "doge-addr",
+    )
+
+    // Force refresh expires cache while old /history request is still pending
+    expireUtxoCache(DOGE_FAMILY, "doge-addr")
+    const freshTxs = await getAllBitcoinTransactions(DOGE_FAMILY, "doge-addr")
+    expect(freshTxs.map((tx) => tx.hash)).toEqual(["tx-fresh"])
+
+    // Resolve stale /history request afterward; it must NOT overwrite fresh cache
+    resolveStaleHistory({
+      ok: true,
+      json: async () => [
+        {
+          hash: "tx-stale",
+          time: 1700000000,
+          inputs: [{ coin: { address: "sender", value: 100000000 } }],
+          outputs: [{ address: "doge-addr", value: 100000000 }],
+        },
+      ],
+    })
+    const oldResult = await oldHistoryPromise
+    expect(oldResult.map((tx) => tx.hash)).toEqual(["tx-fresh"])
+    expect(
+      getCachedUtxoHistory(DOGE_FAMILY, "doge-addr")?.txs.map((t) => t.hash),
+    ).toEqual(["tx-fresh"])
   })
 })

@@ -11,6 +11,7 @@ import {
   getCachedUtxoBalance,
   getCachedUtxoHistory,
   getUtxoBalanceValue,
+  getUtxoCacheGeneration,
   setCachedUtxoHistory,
   shouldFetchUtxoBalance,
   shouldFetchUtxoHistory,
@@ -47,6 +48,7 @@ export const getAllBitcoinTransactions = async (
     return getCachedUtxoHistory(family, address)?.txs ?? []
   }
 
+  const requestGeneration = getUtxoCacheGeneration(family, address)
   let balanceEntry = getCachedUtxoBalance(family, address)
   if (
     !balanceEntry ||
@@ -54,6 +56,10 @@ export const getAllBitcoinTransactions = async (
       shouldFetchUtxoBalance(family, address))
   ) {
     balanceEntry = await fetchAndCacheUtxoBalance(family, address)
+  }
+
+  if (getUtxoCacheGeneration(family, address) !== requestGeneration) {
+    return getCachedUtxoHistory(family, address)?.txs ?? []
   }
 
   if (balanceEntry && balanceEntry.incoming <= 0) {
@@ -75,11 +81,19 @@ export const getAllBitcoinTransactions = async (
     },
   )
 
+  if (getUtxoCacheGeneration(family, address) !== requestGeneration) {
+    return getCachedUtxoHistory(family, address)?.txs ?? []
+  }
+
   if (!res.ok) {
     return getCachedUtxoHistory(family, address)?.txs ?? []
   }
 
   const tatumTxs = await res.json()
+  if (getUtxoCacheGeneration(family, address) !== requestGeneration) {
+    return getCachedUtxoHistory(family, address)?.txs ?? []
+  }
+
   if (!Array.isArray(tatumTxs)) {
     return getCachedUtxoHistory(family, address)?.txs ?? []
   }

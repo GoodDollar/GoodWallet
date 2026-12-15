@@ -50,6 +50,11 @@ const keyGenerations = new Map<string, number>()
 const getGeneration = (key: string) =>
   globalGeneration + (keyGenerations.get(key) ?? 0)
 
+export const getUtxoCacheGeneration = (
+  family: SUPPORTED_UTXO_FAMILIES,
+  address: string,
+) => getGeneration(getCacheKey(family, address))
+
 const getCacheKey = (family: SUPPORTED_UTXO_FAMILIES, address: string) =>
   `${family}:${address}`
 
