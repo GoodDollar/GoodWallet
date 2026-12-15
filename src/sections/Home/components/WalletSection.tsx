@@ -11,7 +11,7 @@ import { useSnapshot } from "valtio"
 import { useTranslation } from "translations"
 import { AnalyticsEventTypes } from "@/analytics/types"
 import { useAnalytics } from "@/analytics/useAnalytics"
-import { clearUtxoBalanceCache } from "@/chain/provider/Bitcoin/balanceCache"
+import { expireUtxoCache } from "@/chain/provider/Bitcoin/balanceCache"
 import { RoundButton } from "@/components/Form/RoundButton/RoundButton"
 import { BottomSheet } from "@/components/Snippet/BottomSheet/BottomSheet"
 import { useBottomSheetSnapshot } from "@/components/Snippet/BottomSheet/bottomSheetStore"
@@ -93,7 +93,7 @@ export default function WalletSection({
   const { sessions, initializeWalletConnect } = useSnapshot(walletConnectState)
 
   const handleForceRefresh = useCallback(() => {
-    clearUtxoBalanceCache()
+    expireUtxoCache()
     refreshAmounts(tokens, addresses, "all")
     activityHistoryStore.refreshHistory(addresses, true)
   }, [tokens, addresses])

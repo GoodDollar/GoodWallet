@@ -25,24 +25,32 @@ export type CachedUtxoBalance = {
   outgoing: number
   timestamp: number
   zeroBalanceChecks?: number
+  expired?: boolean
 }
 
 export type CachedUtxoHistory = {
   txs: Tx[]
   timestamp: number
+  incoming?: number
+  outgoing?: number
+  expired?: boolean
 }
 
 const memoryCache = new Map<string, CachedUtxoBalance>()
 const historyMemoryCache = new Map<string, CachedUtxoHistory>()
+const inFlightBalanceRequests = new Map<
+  string,
+  Promise<CachedUtxoBalance | undefined>
+>()
 
 const getCacheKey = (family: SUPPORTED_UTXO_FAMILIES, address: string) =>
   `${family}:${address}`
 
 const readStorage = <T>(storageKey: string): Record<string, T> => {
-  if (typeof window === "undefined" || typeof localStorage === "undefined") {
-    return {}
-  }
   try {
+    if (typeof window === "undefined" || typeof localStorage === "undefined") {
+      return {}
+    }
     const raw = localStorage.getItem(storageKey)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as unknown
@@ -56,10 +64,10 @@ const readStorage = <T>(storageKey: string): Record<string, T> => {
 }
 
 const writeStorage = <T>(storageKey: string, data: Record<string, T>) => {
-  if (typeof window === "undefined" || typeof localStorage === "undefined") {
-    return
-  }
   try {
+    if (typeof window === "undefined" || typeof localStorage === "undefined") {
+      return
+    }
     localStorage.setItem(storageKey, JSON.stringify(data))
   } catch {
     // Ignore storage quota / privacy mode errors
@@ -72,22 +80,22 @@ export const getCachedUtxoBalance = (
 ): CachedUtxoBalance | undefined => {
   const key = getCacheKey(family, address)
   const fromMemory = memoryCache.get(key)
-  if (fromMemory) {
-    return fromMemory
-  }
-
   const stored = readStorage<CachedUtxoBalance>(STORAGE_KEY)[key]
-  if (
+
+  const isValidStored =
     stored &&
     typeof stored.incoming === "number" &&
     typeof stored.outgoing === "number" &&
     typeof stored.timestamp === "number"
-  ) {
-    memoryCache.set(key, stored)
-    return stored
+
+  if (isValidStored) {
+    if (!fromMemory || stored.timestamp >= fromMemory.timestamp) {
+      memoryCache.set(key, stored)
+      return stored
+    }
   }
 
-  return undefined
+  return fromMemory
 }
 
 export const setCachedUtxoBalance = (
@@ -100,6 +108,11 @@ export const setCachedUtxoBalance = (
 ): CachedUtxoBalance => {
   const key = getCacheKey(family, address)
   const previous = getCachedUtxoBalance(family, address)
+
+  if (previous && !previous.expired && previous.timestamp > timestamp) {
+    return previous
+  }
+
   const isPositive = incoming - outgoing > 0
   const nextZeroBalanceChecks =
     zeroBalanceChecks ??
@@ -110,6 +123,7 @@ export const setCachedUtxoBalance = (
     outgoing,
     timestamp,
     zeroBalanceChecks: nextZeroBalanceChecks,
+    expired: false,
   }
   memoryCache.set(key, entry)
 
@@ -138,7 +152,7 @@ export const shouldFetchUtxoBalance = (
   now = Date.now(),
 ): boolean => {
   const cached = getCachedUtxoBalance(family, address)
-  if (!cached) {
+  if (!cached || cached.expired) {
     return true
   }
   if (getUtxoBalanceValue(cached) > 0) {
@@ -195,6 +209,7 @@ const fetchFreePublicUtxoBalance = async (
       const data = (await res.json()) as {
         total_received?: number
         total_sent?: number
+        unconfirmed_balance?: number
       }
       if (
         typeof data.total_received !== "number" ||
@@ -203,9 +218,16 @@ const fetchFreePublicUtxoBalance = async (
         return undefined
       }
 
+      const unconfirmedBalance =
+        typeof data.unconfirmed_balance === "number"
+          ? data.unconfirmed_balance
+          : 0
+      const unconfirmedIncoming = Math.max(unconfirmedBalance, 0)
+      const unconfirmedOutgoing = Math.max(-unconfirmedBalance, 0)
+
       return {
-        incoming: data.total_received / SATS_PER_COIN,
-        outgoing: data.total_sent / SATS_PER_COIN,
+        incoming: (data.total_received + unconfirmedIncoming) / SATS_PER_COIN,
+        outgoing: (data.total_sent + unconfirmedOutgoing) / SATS_PER_COIN,
       }
     }
   } catch {
@@ -219,44 +241,62 @@ export const fetchAndCacheUtxoBalance = async (
   family: SUPPORTED_UTXO_FAMILIES,
   address: string,
 ): Promise<CachedUtxoBalance | undefined> => {
-  const freeResult = await fetchFreePublicUtxoBalance(family, address)
-  if (freeResult) {
+  const key = getCacheKey(family, address)
+  const existingRequest = inFlightBalanceRequests.get(key)
+  if (existingRequest) {
+    return existingRequest
+  }
+
+  const requestStartedAt = Date.now()
+  const request = (async () => {
+    const freeResult = await fetchFreePublicUtxoBalance(family, address)
+    if (freeResult) {
+      return setCachedUtxoBalance(
+        family,
+        address,
+        freeResult.incoming,
+        freeResult.outgoing,
+        requestStartedAt,
+      )
+    }
+
+    const res = await fetch(
+      `/api/chains/${family}/addresses/${address}/balance`,
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+        },
+      },
+    )
+
+    if (!res.ok) {
+      return undefined
+    }
+
+    const resJson = (await res.json()) as Partial<ParsedBalanceSchema>
+    if (
+      typeof resJson?.incoming !== "number" ||
+      typeof resJson?.outgoing !== "number"
+    ) {
+      return undefined
+    }
+
     return setCachedUtxoBalance(
       family,
       address,
-      freeResult.incoming,
-      freeResult.outgoing,
+      resJson.incoming,
+      resJson.outgoing,
+      requestStartedAt,
     )
+  })()
+
+  inFlightBalanceRequests.set(key, request)
+  try {
+    return await request
+  } finally {
+    inFlightBalanceRequests.delete(key)
   }
-
-  const res = await fetch(
-    `/api/chains/${family}/addresses/${address}/balance`,
-    {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-      },
-    },
-  )
-
-  if (!res.ok) {
-    return undefined
-  }
-
-  const resJson = (await res.json()) as Partial<ParsedBalanceSchema>
-  if (
-    typeof resJson?.incoming !== "number" ||
-    typeof resJson?.outgoing !== "number"
-  ) {
-    return undefined
-  }
-
-  return setCachedUtxoBalance(
-    family,
-    address,
-    resJson.incoming,
-    resJson.outgoing,
-  )
 }
 
 export const getCachedUtxoHistory = (
@@ -265,21 +305,20 @@ export const getCachedUtxoHistory = (
 ): CachedUtxoHistory | undefined => {
   const key = getCacheKey(family, address)
   const fromMemory = historyMemoryCache.get(key)
-  if (fromMemory) {
-    return fromMemory
-  }
-
   const stored = readStorage<CachedUtxoHistory>(HISTORY_STORAGE_KEY)[key]
+
   if (
     stored &&
     Array.isArray(stored.txs) &&
     typeof stored.timestamp === "number"
   ) {
-    historyMemoryCache.set(key, stored)
-    return stored
+    if (!fromMemory || stored.timestamp >= fromMemory.timestamp) {
+      historyMemoryCache.set(key, stored)
+      return stored
+    }
   }
 
-  return undefined
+  return fromMemory
 }
 
 export const setCachedUtxoHistory = (
@@ -287,9 +326,16 @@ export const setCachedUtxoHistory = (
   address: string,
   txs: Tx[],
   timestamp = Date.now(),
+  balanceSnapshot?: Pick<CachedUtxoBalance, "incoming" | "outgoing">,
 ): CachedUtxoHistory => {
   const key = getCacheKey(family, address)
-  const entry: CachedUtxoHistory = { txs, timestamp }
+  const entry: CachedUtxoHistory = {
+    txs,
+    timestamp,
+    incoming: balanceSnapshot?.incoming,
+    outgoing: balanceSnapshot?.outgoing,
+    expired: false,
+  }
   historyMemoryCache.set(key, entry)
 
   const storage = readStorage<CachedUtxoHistory>(HISTORY_STORAGE_KEY)
@@ -304,13 +350,25 @@ export const shouldFetchUtxoHistory = (
   address: string,
   now = Date.now(),
 ): boolean => {
+  if (shouldFetchUtxoBalance(family, address, now)) {
+    return true
+  }
+
   const balance = getCachedUtxoBalance(family, address)
   if (balance && getUtxoBalanceValue(balance) > 0) {
     return true
   }
 
   const cachedHistory = getCachedUtxoHistory(family, address)
-  if (!cachedHistory) {
+  if (!cachedHistory || cachedHistory.expired) {
+    return true
+  }
+
+  if (
+    balance &&
+    (cachedHistory.incoming !== balance.incoming ||
+      cachedHistory.outgoing !== balance.outgoing)
+  ) {
     return true
   }
 
@@ -320,15 +378,70 @@ export const shouldFetchUtxoHistory = (
   )
 }
 
+export const expireUtxoCache = (
+  family?: SUPPORTED_UTXO_FAMILIES,
+  address?: string,
+) => {
+  const targetKey = family && address ? getCacheKey(family, address) : undefined
+
+  const expireBalanceEntry = (entry: CachedUtxoBalance): CachedUtxoBalance => ({
+    ...entry,
+    zeroBalanceChecks: 0,
+    expired: true,
+  })
+
+  for (const [key, entry] of memoryCache.entries()) {
+    if (!targetKey || key === targetKey) {
+      memoryCache.set(key, expireBalanceEntry(entry))
+    }
+  }
+  const balanceStorage = readStorage<CachedUtxoBalance>(STORAGE_KEY)
+  let balanceChanged = false
+  for (const [key, entry] of Object.entries(balanceStorage)) {
+    if (!targetKey || key === targetKey) {
+      balanceStorage[key] = expireBalanceEntry(entry)
+      memoryCache.set(key, balanceStorage[key])
+      balanceChanged = true
+    }
+  }
+  if (balanceChanged) {
+    writeStorage(STORAGE_KEY, balanceStorage)
+  }
+
+  const expireHistoryEntry = (entry: CachedUtxoHistory): CachedUtxoHistory => ({
+    ...entry,
+    expired: true,
+  })
+
+  for (const [key, entry] of historyMemoryCache.entries()) {
+    if (!targetKey || key === targetKey) {
+      historyMemoryCache.set(key, expireHistoryEntry(entry))
+    }
+  }
+  const historyStorage = readStorage<CachedUtxoHistory>(HISTORY_STORAGE_KEY)
+  let historyChanged = false
+  for (const [key, entry] of Object.entries(historyStorage)) {
+    if (!targetKey || key === targetKey) {
+      historyStorage[key] = expireHistoryEntry(entry)
+      historyMemoryCache.set(key, historyStorage[key])
+      historyChanged = true
+    }
+  }
+  if (historyChanged) {
+    writeStorage(HISTORY_STORAGE_KEY, historyStorage)
+  }
+}
+
 export const clearUtxoBalanceCache = () => {
   memoryCache.clear()
   historyMemoryCache.clear()
-  if (typeof window !== "undefined" && typeof localStorage !== "undefined") {
-    try {
+  inFlightBalanceRequests.clear()
+  try {
+    if (typeof window !== "undefined" && typeof localStorage !== "undefined") {
       localStorage.removeItem(STORAGE_KEY)
       localStorage.removeItem(HISTORY_STORAGE_KEY)
-    } catch {
-      // Ignore storage errors
     }
+  } catch {
+    // Ignore storage errors
   }
 }

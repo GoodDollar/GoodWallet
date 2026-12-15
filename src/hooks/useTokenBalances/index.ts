@@ -3,6 +3,9 @@
 import { useCallback } from "react"
 import { useSnapshot } from "valtio"
 
+import { AVAILABLE_CHAINS } from "@/chain/chains"
+import { expireUtxoCache } from "@/chain/provider/Bitcoin/balanceCache"
+import { isSupportedFamily } from "@/chain/provider/Bitcoin/types"
 import { sessionState } from "@/login/context/SessionContext/storage"
 import type { Prices, Tokens } from "@/tokens/types"
 
@@ -53,7 +56,16 @@ export function useTokenBalances(): {
         : new Error("Unknown Error : " + error)
 
   const mutateBalancesForChain = useCallback(
-    (chainId: number) => refreshAmounts(tokens, addresses, chainId),
+    (chainId: number) => {
+      const chain = AVAILABLE_CHAINS.get(chainId)
+      if (chain && isSupportedFamily(chain.family)) {
+        const address = addresses?.get(chain.family)
+        if (address) {
+          expireUtxoCache(chain.family, address)
+        }
+      }
+      return refreshAmounts(tokens, addresses, chainId)
+    },
     [tokens, addresses],
   )
 

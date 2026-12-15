@@ -57,7 +57,7 @@ export const getAllBitcoinTransactions = async (
   }
 
   if (balanceEntry && balanceEntry.incoming <= 0) {
-    setCachedUtxoHistory(family, address, [])
+    setCachedUtxoHistory(family, address, [], Date.now(), balanceEntry)
     return []
   }
 
@@ -148,6 +148,6 @@ export const getAllBitcoinTransactions = async (
       })
     }
   }
-  setCachedUtxoHistory(family, address, txs)
+  setCachedUtxoHistory(family, address, txs, Date.now(), balanceEntry)
   return txs
 }

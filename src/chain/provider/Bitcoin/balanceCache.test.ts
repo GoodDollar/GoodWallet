@@ -23,8 +23,13 @@ import type { TokensOfChain } from "@/hooks/useTokenBalances/stores/amountsStore
 
 import {
   clearUtxoBalanceCache,
+  expireUtxoCache,
+  fetchAndCacheUtxoBalance,
+  getCachedUtxoBalance,
+  getUtxoBalanceValue,
   setCachedUtxoBalance,
   setCachedUtxoHistory,
+  shouldFetchUtxoHistory,
   ZERO_BALANCE_BACKOFF_INTERVALS_MS,
   ZERO_BALANCE_REFRESH_INTERVAL_MS,
 } from "./balanceCache"
@@ -391,5 +396,109 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
     clearUtxoBalanceCache()
     await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("prevents stale older balance responses from overwriting newer cached funds", () => {
+    const t0 = Date.now()
+    const t1 = t0 + 1000
+
+    setCachedUtxoBalance(BITCOIN_FAMILY, "btc-addr", 2, 0, t1)
+    const result = setCachedUtxoBalance(BITCOIN_FAMILY, "btc-addr", 0, 0, t0)
+
+    expect(getUtxoBalanceValue(result)).toBe(2)
+    expect(getCachedUtxoBalance(BITCOIN_FAMILY, "btc-addr")?.timestamp).toBe(t1)
+  })
+
+  it("deduplicates concurrent balance requests and increments zeroBalanceChecks only once", async () => {
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({
+        chain_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+        mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+      }),
+    }))
+
+    const [a, b] = await Promise.all([
+      fetchAndCacheUtxoBalance(BITCOIN_FAMILY, "btc-addr"),
+      fetchAndCacheUtxoBalance(BITCOIN_FAMILY, "btc-addr"),
+    ])
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(a?.zeroBalanceChecks).toBe(1)
+    expect(b?.zeroBalanceChecks).toBe(1)
+  })
+
+  it("includes BlockCypher unconfirmed_balance for DOGE pending receipts", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        total_received: 0,
+        total_sent: 0,
+        unconfirmed_balance: 250_000_000,
+      }),
+    })
+
+    const dogeProvider = getBitcoinProvider(DOGE_FAMILY)
+    const amounts = await dogeProvider.getAmounts(
+      DOGE_CHAIN_ID,
+      makeTokensOfChain(DOGE_CHAIN_ID, "DOGE"),
+      "doge-addr",
+    )
+    expect(amounts.get(BITCOIN_NATIVE_ADDRESS)?.toString()).toBe("2.5")
+  })
+
+  it("expireUtxoCache forces re-fetch while preserving history fallback if /history fails", async () => {
+    const existingTx = {
+      chainId: DOGE_CHAIN_ID,
+      hash: "tx-old",
+      amount: "1.0",
+      timestamp: 1700000000,
+      from: "sender",
+      to: "doge-addr",
+      tokenAddress: BITCOIN_NATIVE_ADDRESS,
+      txDirection: "incoming",
+    } as never
+    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 1, 1, Date.now(), 3)
+    setCachedUtxoHistory(DOGE_FAMILY, "doge-addr", [existingTx], Date.now(), {
+      incoming: 1,
+      outgoing: 1,
+    })
+
+    expireUtxoCache()
+
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://api.blockcypher.com/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            total_received: 100_000_000,
+            total_sent: 100_000_000,
+          }),
+        }
+      }
+      if (url.endsWith("/history")) {
+        return { ok: false, status: 500 }
+      }
+      return { ok: false }
+    })
+
+    const txs = await getAllBitcoinTransactions(DOGE_FAMILY, "doge-addr")
+    expect(txs).toHaveLength(1)
+    expect(txs[0]?.hash).toBe("tx-old")
+  })
+
+  it("bypasses history TTL when balance expires or incoming/outgoing totals change", () => {
+    const t0 = Date.now()
+    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 1, 0, t0)
+    setCachedUtxoHistory(DOGE_FAMILY, "doge-addr", [], t0, {
+      incoming: 1,
+      outgoing: 0,
+    })
+
+    // Spend remaining funds -> balance becomes 0 at t0 + 1000
+    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 1, 1, t0 + 1000)
+    expect(shouldFetchUtxoHistory(DOGE_FAMILY, "doge-addr", t0 + 1000)).toBe(
+      true,
+    )
   })
 })
