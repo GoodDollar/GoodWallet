@@ -187,75 +187,166 @@ export const shouldFetchUtxoBalance = (
 
 const SATS_PER_COIN = 1e8
 
+const fetchEsploraAddressBalance = async (
+  baseUrl: string,
+  address: string,
+): Promise<{ incoming: number; outgoing: number } | undefined> => {
+  try {
+    const res = await fetch(`${baseUrl}/address/${address}`, {
+      headers: { Accept: "application/json" },
+    })
+    if (!res.ok) return undefined
+
+    const data = (await res.json()) as {
+      chain_stats?: { funded_txo_sum?: number; spent_txo_sum?: number }
+      mempool_stats?: { funded_txo_sum?: number; spent_txo_sum?: number }
+    }
+    const fundedChain = data.chain_stats?.funded_txo_sum
+    const spentChain = data.chain_stats?.spent_txo_sum
+    const fundedMempool = data.mempool_stats?.funded_txo_sum ?? 0
+    const spentMempool = data.mempool_stats?.spent_txo_sum ?? 0
+
+    if (typeof fundedChain !== "number" || typeof spentChain !== "number") {
+      return undefined
+    }
+
+    return {
+      incoming: (fundedChain + fundedMempool) / SATS_PER_COIN,
+      outgoing: (spentChain + spentMempool) / SATS_PER_COIN,
+    }
+  } catch {
+    return undefined
+  }
+}
+
+const fetchBlockCypherBalance = async (
+  coinPath: "btc/main" | "doge/main",
+  address: string,
+): Promise<{ incoming: number; outgoing: number } | undefined> => {
+  try {
+    const res = await fetch(
+      `https://api.blockcypher.com/v1/${coinPath}/addrs/${address}/balance`,
+      {
+        headers: { Accept: "application/json" },
+      },
+    )
+    if (!res.ok) return undefined
+
+    const data = (await res.json()) as {
+      total_received?: number
+      total_sent?: number
+      unconfirmed_balance?: number
+    }
+    if (
+      typeof data.total_received !== "number" ||
+      typeof data.total_sent !== "number"
+    ) {
+      return undefined
+    }
+
+    const unconfirmedBalance =
+      typeof data.unconfirmed_balance === "number"
+        ? data.unconfirmed_balance
+        : 0
+    const unconfirmedIncoming = Math.max(unconfirmedBalance, 0)
+    const unconfirmedOutgoing = Math.max(-unconfirmedBalance, 0)
+
+    return {
+      incoming: (data.total_received + unconfirmedIncoming) / SATS_PER_COIN,
+      outgoing: (data.total_sent + unconfirmedOutgoing) / SATS_PER_COIN,
+    }
+  } catch {
+    return undefined
+  }
+}
+
+const fetchDogechainBalance = async (
+  address: string,
+): Promise<{ incoming: number; outgoing: number } | undefined> => {
+  try {
+    const res = await fetch(`https://dogechain.com/api/v3/address/${address}`, {
+      headers: { Accept: "application/json" },
+    })
+    if (!res.ok) return undefined
+
+    const payload = (await res.json()) as {
+      status?: string
+      data?: {
+        summary?: {
+          confirmed_balance?: string
+          unconfirmed_balance?: string
+          confirmed_received?: string
+        }
+      }
+    }
+    if (payload.status !== "success" || !payload.data?.summary) {
+      return undefined
+    }
+
+    const { confirmed_balance, unconfirmed_balance, confirmed_received } =
+      payload.data.summary
+    const confirmedBalance = Number(confirmed_balance)
+    const unconfirmedBalance =
+      unconfirmed_balance !== undefined ? Number(unconfirmed_balance) : 0
+    const confirmedReceived = Number(confirmed_received)
+
+    if (
+      !Number.isFinite(confirmedBalance) ||
+      !Number.isFinite(unconfirmedBalance) ||
+      !Number.isFinite(confirmedReceived)
+    ) {
+      return undefined
+    }
+
+    const confirmedSent = Math.max(confirmedReceived - confirmedBalance, 0)
+    const unconfirmedIncoming = Math.max(unconfirmedBalance, 0)
+    const unconfirmedOutgoing = Math.max(-unconfirmedBalance, 0)
+
+    return {
+      incoming: confirmedReceived + unconfirmedIncoming,
+      outgoing: confirmedSent + unconfirmedOutgoing,
+    }
+  } catch {
+    return undefined
+  }
+}
+
 const fetchFreePublicUtxoBalance = async (
   family: SUPPORTED_UTXO_FAMILIES,
   address: string,
 ): Promise<{ incoming: number; outgoing: number } | undefined> => {
-  try {
-    if (family === BITCOIN_FAMILY || family === BITCOIN_TESTNET_FAMILY) {
-      const baseUrl =
-        family === BITCOIN_FAMILY
-          ? "https://mempool.space/api"
-          : "https://mempool.space/testnet/api"
-      const res = await fetch(`${baseUrl}/address/${address}`, {
-        headers: { Accept: "application/json" },
-      })
-      if (!res.ok) return undefined
+  if (family === BITCOIN_FAMILY) {
+    return (
+      (await fetchEsploraAddressBalance(
+        "https://mempool.space/api",
+        address,
+      )) ??
+      (await fetchEsploraAddressBalance(
+        "https://blockstream.info/api",
+        address,
+      )) ??
+      (await fetchBlockCypherBalance("btc/main", address))
+    )
+  }
 
-      const data = (await res.json()) as {
-        chain_stats?: { funded_txo_sum?: number; spent_txo_sum?: number }
-        mempool_stats?: { funded_txo_sum?: number; spent_txo_sum?: number }
-      }
-      const fundedChain = data.chain_stats?.funded_txo_sum
-      const spentChain = data.chain_stats?.spent_txo_sum
-      const fundedMempool = data.mempool_stats?.funded_txo_sum ?? 0
-      const spentMempool = data.mempool_stats?.spent_txo_sum ?? 0
+  if (family === BITCOIN_TESTNET_FAMILY) {
+    return (
+      (await fetchEsploraAddressBalance(
+        "https://mempool.space/testnet/api",
+        address,
+      )) ??
+      (await fetchEsploraAddressBalance(
+        "https://blockstream.info/testnet/api",
+        address,
+      ))
+    )
+  }
 
-      if (typeof fundedChain !== "number" || typeof spentChain !== "number") {
-        return undefined
-      }
-
-      return {
-        incoming: (fundedChain + fundedMempool) / SATS_PER_COIN,
-        outgoing: (spentChain + spentMempool) / SATS_PER_COIN,
-      }
-    }
-
-    if (family === DOGE_FAMILY) {
-      const res = await fetch(
-        `https://api.blockcypher.com/v1/doge/main/addrs/${address}/balance`,
-        {
-          headers: { Accept: "application/json" },
-        },
-      )
-      if (!res.ok) return undefined
-
-      const data = (await res.json()) as {
-        total_received?: number
-        total_sent?: number
-        unconfirmed_balance?: number
-      }
-      if (
-        typeof data.total_received !== "number" ||
-        typeof data.total_sent !== "number"
-      ) {
-        return undefined
-      }
-
-      const unconfirmedBalance =
-        typeof data.unconfirmed_balance === "number"
-          ? data.unconfirmed_balance
-          : 0
-      const unconfirmedIncoming = Math.max(unconfirmedBalance, 0)
-      const unconfirmedOutgoing = Math.max(-unconfirmedBalance, 0)
-
-      return {
-        incoming: (data.total_received + unconfirmedIncoming) / SATS_PER_COIN,
-        outgoing: (data.total_sent + unconfirmedOutgoing) / SATS_PER_COIN,
-      }
-    }
-  } catch {
-    // Fall back to Tatum backend
+  if (family === DOGE_FAMILY) {
+    return (
+      (await fetchBlockCypherBalance("doge/main", address)) ??
+      (await fetchDogechainBalance(address))
+    )
   }
 
   return undefined

@@ -207,7 +207,10 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
   it("does not poison cache on error response from both free API and Tatum /balance", async () => {
     let callCount = 0
     fetchMock.mockImplementation(async (url: string) => {
-      if (url.startsWith("https://api.blockcypher.com/")) {
+      if (
+        url.startsWith("https://api.blockcypher.com/") ||
+        url.startsWith("https://dogechain.com/")
+      ) {
         return { ok: false, status: 500 }
       }
       callCount += 1
@@ -586,5 +589,73 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
     expect(getCachedUtxoHistory(DOGE_FAMILY, "doge-addr")?.expired).toBe(true)
     expect(shouldFetchUtxoBalance(DOGE_FAMILY, "doge-addr", t0)).toBe(true)
     expect(shouldFetchUtxoHistory(DOGE_FAMILY, "doge-addr", t0)).toBe(true)
+  })
+
+  it("falls back to blockstream.info for BTC and dogechain.com for DOGE before Tatum", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://mempool.space/")) {
+        return { ok: false, status: 503 }
+      }
+      if (url.startsWith("https://blockstream.info/api/address/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            chain_stats: {
+              funded_txo_sum: 300_000_000,
+              spent_txo_sum: 50_000_000,
+            },
+            mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+          }),
+        }
+      }
+      if (url.startsWith("https://api.blockcypher.com/")) {
+        return { ok: false, status: 429 }
+      }
+      if (url.startsWith("https://dogechain.com/api/v3/address/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            status: "success",
+            data: {
+              summary: {
+                confirmed_balance: "12.50000000",
+                unconfirmed_balance: "2.50000000",
+                confirmed_received: "20.00000000",
+              },
+            },
+          }),
+        }
+      }
+      return { ok: false }
+    })
+
+    const btcProvider = getBitcoinProvider(BITCOIN_FAMILY)
+    const dogeProvider = getBitcoinProvider(DOGE_FAMILY)
+
+    const btcAmounts = await btcProvider.getAmounts(
+      BITCOIN_CHAIN_ID,
+      makeTokensOfChain(BITCOIN_CHAIN_ID, "BTC"),
+      "btc-addr",
+    )
+    expect(btcAmounts.get(BITCOIN_NATIVE_ADDRESS)?.toString()).toBe("2.5")
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://blockstream.info/api/address/btc-addr",
+      expect.any(Object),
+    )
+
+    const dogeAmounts = await dogeProvider.getAmounts(
+      DOGE_CHAIN_ID,
+      makeTokensOfChain(DOGE_CHAIN_ID, "DOGE"),
+      "doge-addr",
+    )
+    expect(dogeAmounts.get(BITCOIN_NATIVE_ADDRESS)?.toString()).toBe("15.0")
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://dogechain.com/api/v3/address/doge-addr",
+      expect.any(Object),
+    )
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/chains/"),
+      expect.anything(),
+    )
   })
 })
