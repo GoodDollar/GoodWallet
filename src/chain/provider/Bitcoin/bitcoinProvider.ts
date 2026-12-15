@@ -13,11 +13,12 @@ import { getAllBitcoinTransactions } from "@/hooks/useLedger/tatumBitcoinHandler
 import { NormalizedAddressMap } from "@/hooks/useTokenBalances/NormalizedAddressMap"
 import { dogeNetwork, dogeTestNetwork } from "@/login/adapters/bitcoinNetworks"
 
-import type {
-  BitcoinProvider,
-  ParsedBalanceSchema,
-  SUPPORTED_UTXO_FAMILIES,
-} from "./types"
+import {
+  fetchAndCacheUtxoBalance,
+  getUtxoBalanceValue,
+  shouldFetchUtxoBalance,
+} from "./balanceCache"
+import type { BitcoinProvider, SUPPORTED_UTXO_FAMILIES } from "./types"
 import { isTransactionConfirmed } from "./utils"
 
 const getDustAmount = (family: SUPPORTED_UTXO_FAMILIES) => {
@@ -98,21 +99,18 @@ export const getBitcoinProvider = (
         return amountsForChain
       }
 
-      const res = await fetch(
-        `/api/chains/${family}/addresses/${address}/balance`,
-        {
-          method: "GET",
-          headers: {
-            Accept: "application/json",
-          },
-        },
-      )
+      if (!shouldFetchUtxoBalance(family, address)) {
+        return amountsForChain
+      }
 
-      const resJson = (await res.json()) as ParsedBalanceSchema
+      const balanceEntry = await fetchAndCacheUtxoBalance(family, address)
+      if (!balanceEntry) {
+        return amountsForChain
+      }
 
-      const balance = resJson.incoming - resJson.outgoing
+      const balance = getUtxoBalanceValue(balanceEntry)
 
-      if (balance) {
+      if (balance > 0) {
         const satoshis = parseUnits(
           balance.toFixed(token.decimals),
           token.decimals,

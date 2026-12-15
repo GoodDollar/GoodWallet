@@ -6,10 +6,13 @@ import {
   DOGE_CHAIN_ID,
   DOGE_TESTNET_CHAIN_ID,
 } from "@/chain/chain-ids"
-import type {
-  ParsedBalanceSchema,
-  SUPPORTED_UTXO_FAMILIES,
-} from "@/chain/provider/Bitcoin/types"
+import {
+  fetchAndCacheUtxoBalance,
+  getCachedUtxoBalance,
+  getUtxoBalanceValue,
+  shouldFetchUtxoBalance,
+} from "@/chain/provider/Bitcoin/balanceCache"
+import type { SUPPORTED_UTXO_FAMILIES } from "@/chain/provider/Bitcoin/types"
 import {
   BITCOIN_FAMILY,
   BITCOIN_TESTNET_FAMILY,
@@ -37,30 +40,34 @@ export const getAllBitcoinTransactions = async (
   family: SUPPORTED_UTXO_FAMILIES,
   address: string,
 ) => {
-  //preburn the balance (1 credits)
-  let res = await fetch(`/api/chains/${family}/addresses/${address}/balance`, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
-    },
-  })
-  const resJson = (await res.json()) as ParsedBalanceSchema
+  let balanceEntry = getCachedUtxoBalance(family, address)
 
-  if (resJson.incoming <= 0) {
+  if (!balanceEntry) {
+    balanceEntry = await fetchAndCacheUtxoBalance(family, address)
+  } else if (getUtxoBalanceValue(balanceEntry) <= 0) {
+    if (!shouldFetchUtxoBalance(family, address)) {
+      return []
+    }
+    balanceEntry = await fetchAndCacheUtxoBalance(family, address)
+  }
+
+  if (!balanceEntry || getUtxoBalanceValue(balanceEntry) <= 0) {
     return []
   }
 
   //Fetch history (20 credits)
   const txs: Tx[] = []
 
-  res = await fetch(`/api/chains/${family}/addresses/${address}/history`, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-      "Content-Type": "application/json",
+  const res = await fetch(
+    `/api/chains/${family}/addresses/${address}/history`,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
     },
-  })
+  )
 
   const tatumTxs = await res.json()
   for (const tatumTx of tatumTxs) {
