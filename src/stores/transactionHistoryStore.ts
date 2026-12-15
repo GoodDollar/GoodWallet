@@ -13,7 +13,10 @@ let lastRefreshAllTimestamp = 0
 type ActivityHistoryStore = {
   perChain: Map<number, Tx[]>
   isLoading: boolean
-  refreshHistory: (addresses: Addresses | undefined) => Promise<void>
+  refreshHistory: (
+    addresses: Addresses | undefined,
+    force?: boolean,
+  ) => Promise<void>
   addPropagatingTx: (tx: Tx) => void
 }
 
@@ -42,9 +45,15 @@ const addPropagatingTx = (tx: Tx) => {
   activityHistoryStore.perChain.set(tx.chainId, combinedTxsForChain)
 }
 
-const refreshHistory = async (addresses: Addresses | undefined) => {
+const refreshHistory = async (
+  addresses: Addresses | undefined,
+  force = false,
+) => {
   const now = Date.now()
-  if (!addresses || now - lastRefreshAllTimestamp < REFRESH_INTERVAL_MS) {
+  if (
+    !addresses ||
+    (!force && now - lastRefreshAllTimestamp < REFRESH_INTERVAL_MS)
+  ) {
     return
   }
 

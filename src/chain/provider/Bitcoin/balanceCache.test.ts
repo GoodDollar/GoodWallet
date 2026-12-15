@@ -25,6 +25,7 @@ import {
   clearUtxoBalanceCache,
   setCachedUtxoBalance,
   setCachedUtxoHistory,
+  ZERO_BALANCE_BACKOFF_INTERVALS_MS,
   ZERO_BALANCE_REFRESH_INTERVAL_MS,
 } from "./balanceCache"
 import { getBitcoinProvider } from "./bitcoinProvider"
@@ -56,39 +57,128 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
     vi.unstubAllGlobals()
   })
 
-  it("skips balance refresh for 24h when last balance was 0, then checks again after 24h (BTC & DOGE)", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ incoming: 0, outgoing: 0 }),
+  it("uses client-side free APIs first (mempool.space for BTC, blockcypher for DOGE) and falls back to Tatum", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://mempool.space/api/address/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            chain_stats: {
+              funded_txo_sum: 150_000_000,
+              spent_txo_sum: 50_000_000,
+            },
+            mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+          }),
+        }
+      }
+      if (url.startsWith("https://api.blockcypher.com/v1/doge/main/addrs/")) {
+        return { ok: false, status: 429 }
+      }
+      // Tatum fallback for DOGE
+      return {
+        ok: true,
+        json: async () => ({ incoming: 5, outgoing: 1 }),
+      }
     })
 
     const btcProvider = getBitcoinProvider(BITCOIN_FAMILY)
     const dogeProvider = getBitcoinProvider(DOGE_FAMILY)
+
+    const btcAmounts = await btcProvider.getAmounts(
+      BITCOIN_CHAIN_ID,
+      makeTokensOfChain(BITCOIN_CHAIN_ID, "BTC"),
+      "btc-addr",
+    )
+    expect(btcAmounts.get(BITCOIN_NATIVE_ADDRESS)?.toString()).toBe("1.0")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://mempool.space/api/address/btc-addr",
+      expect.any(Object),
+    )
+
+    const dogeAmounts = await dogeProvider.getAmounts(
+      DOGE_CHAIN_ID,
+      makeTokensOfChain(DOGE_CHAIN_ID, "DOGE"),
+      "doge-addr",
+    )
+    expect(dogeAmounts.get(BITCOIN_NATIVE_ADDRESS)?.toString()).toBe("4.0")
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.blockcypher.com/v1/doge/main/addrs/doge-addr/balance",
+      expect.any(Object),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/chains/DOGE/addresses/doge-addr/balance",
+      expect.any(Object),
+    )
+  })
+
+  it("applies 1h -> 6h -> 24h tiered backoff on consecutive 0 balance checks", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://mempool.space/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            chain_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+            mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+          }),
+        }
+      }
+      return { ok: false }
+    })
+
+    const btcProvider = getBitcoinProvider(BITCOIN_FAMILY)
     const btcTokens = makeTokensOfChain(BITCOIN_CHAIN_ID, "BTC")
-    const dogeTokens = makeTokensOfChain(DOGE_CHAIN_ID, "DOGE")
 
-    // First call fetches balance for each
+    // Check #1 (initial) -> sets zeroBalanceChecks = 1 (1h TTL)
     await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
-    await dogeProvider.getAmounts(DOGE_CHAIN_ID, dogeTokens, "doge-addr")
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    // Within 24h, subsequent refreshes do not hit /balance
-    vi.advanceTimersByTime(ZERO_BALANCE_REFRESH_INTERVAL_MS - 1000)
+    // Before 1h -> skipped
+    vi.advanceTimersByTime(ZERO_BALANCE_BACKOFF_INTERVALS_MS[0] - 1000)
     await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
-    await dogeProvider.getAmounts(DOGE_CHAIN_ID, dogeTokens, "doge-addr")
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    // After 24h, both refresh again
+    // At 1h -> check #2 -> sets zeroBalanceChecks = 2 (6h TTL)
     vi.advanceTimersByTime(1000)
     await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
-    await dogeProvider.getAmounts(DOGE_CHAIN_ID, dogeTokens, "doge-addr")
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    // Before 6h -> skipped
+    vi.advanceTimersByTime(ZERO_BALANCE_BACKOFF_INTERVALS_MS[1] - 1000)
+    await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    // At 6h -> check #3 -> sets zeroBalanceChecks = 3 (24h TTL)
+    vi.advanceTimersByTime(1000)
+    await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    // Before 24h -> skipped
+    vi.advanceTimersByTime(ZERO_BALANCE_BACKOFF_INTERVALS_MS[2] - 1000)
+    await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    // At 24h -> check #4
+    vi.advanceTimersByTime(1000)
+    await btcProvider.getAmounts(BITCOIN_CHAIN_ID, btcTokens, "btc-addr")
     expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it("refreshes balance normally when last balance was > 0", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      json: async () => ({ incoming: 1.5, outgoing: 0.5 }),
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://mempool.space/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            chain_stats: {
+              funded_txo_sum: 150_000_000,
+              spent_txo_sum: 50_000_000,
+            },
+            mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+          }),
+        }
+      }
+      return { ok: false }
     })
 
     const btcProvider = getBitcoinProvider(BITCOIN_FAMILY)
@@ -107,16 +197,27 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it("does not poison cache on error response from /balance", async () => {
-    fetchMock
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ message: "Failed to process request", error: {} }),
-      })
-      .mockResolvedValueOnce({
+  it("does not poison cache on error response from both free API and Tatum /balance", async () => {
+    let callCount = 0
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://api.blockcypher.com/")) {
+        return { ok: false, status: 500 }
+      }
+      callCount += 1
+      if (callCount === 1) {
+        return {
+          ok: true,
+          json: async () => ({
+            message: "Failed to process request",
+            error: {},
+          }),
+        }
+      }
+      return {
         ok: true,
         json: async () => ({ incoming: 2, outgoing: 0 }),
-      })
+      }
+    })
 
     const dogeProvider = getBitcoinProvider(DOGE_FAMILY)
     const dogeTokens = makeTokensOfChain(DOGE_CHAIN_ID, "DOGE")
@@ -128,22 +229,36 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
       "doge-addr",
     )
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(callCount).toBe(2)
     expect(second.get(BITCOIN_NATIVE_ADDRESS)?.toString()).toBe("2.0")
   })
 
-  it("fetches history even when balance is 0 (incoming > 0), then throttles history refresh to 24h", async () => {
-    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 10, 10, Date.now())
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: async () => [
-        {
-          hash: "tx-1",
-          time: 1700000000,
-          inputs: [{ coin: { address: "sender", value: 100000000 } }],
-          outputs: [{ address: "doge-addr", value: 100000000 }],
-        },
-      ],
+  it("fetches history even when balance is 0 (incoming > 0), then throttles history refresh using backoff", async () => {
+    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 10, 10, Date.now(), 3)
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://api.blockcypher.com/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            total_received: 1_000_000_000,
+            total_sent: 1_000_000_000,
+          }),
+        }
+      }
+      if (url.endsWith("/history")) {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              hash: "tx-1",
+              time: 1700000000,
+              inputs: [{ coin: { address: "sender", value: 100000000 } }],
+              outputs: [{ address: "doge-addr", value: 100000000 }],
+            },
+          ],
+        }
+      }
+      return { ok: false }
     })
 
     // First call: balance is 0, but incoming > 0 so history is NOT gated by balance
@@ -156,29 +271,20 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
       expect.any(Object),
     )
 
-    // Within 24h when balance is 0: returns cached history without hitting /balance or /history
+    // Within 24h when balance is 0 (tier 3): returns cached history without hitting /balance or /history
     vi.advanceTimersByTime(ZERO_BALANCE_REFRESH_INTERVAL_MS - 1000)
     const cached = await getAllBitcoinTransactions(DOGE_FAMILY, "doge-addr")
     expect(cached).toHaveLength(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    // After 24h: refreshes balance and history again
+    // After 24h: refreshes balance (via free API) and history again
     vi.advanceTimersByTime(1000)
-    fetchMock
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ incoming: 10, outgoing: 10 }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [],
-      })
     await getAllBitcoinTransactions(DOGE_FAMILY, "doge-addr")
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
-  it("skips /history when incoming is 0 and throttles re-check to 24h", async () => {
-    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 0, 0, Date.now())
+  it("skips /history when incoming is 0 and throttles re-check to 24h at max backoff", async () => {
+    setCachedUtxoBalance(DOGE_FAMILY, "doge-addr", 0, 0, Date.now(), 3)
 
     const first = await getAllBitcoinTransactions(DOGE_FAMILY, "doge-addr")
     expect(first).toEqual([])
@@ -191,13 +297,14 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it("re-checks /balance after 24h in getAllBitcoinTransactions and skips /history if incoming is still 0", async () => {
+  it("re-checks balance after 24h in getAllBitcoinTransactions and skips /history if incoming is still 0", async () => {
     setCachedUtxoBalance(
       BITCOIN_FAMILY,
       "btc-addr",
       0,
       0,
       Date.now() - ZERO_BALANCE_REFRESH_INTERVAL_MS,
+      3,
     )
     setCachedUtxoHistory(
       BITCOIN_FAMILY,
@@ -205,16 +312,24 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
       [],
       Date.now() - ZERO_BALANCE_REFRESH_INTERVAL_MS,
     )
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ incoming: 0, outgoing: 0 }),
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://mempool.space/")) {
+        return {
+          ok: true,
+          json: async () => ({
+            chain_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+            mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+          }),
+        }
+      }
+      return { ok: false }
     })
 
     const txs = await getAllBitcoinTransactions(BITCOIN_FAMILY, "btc-addr")
     expect(txs).toEqual([])
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/chains/BTC/addresses/btc-addr/balance",
+      "https://mempool.space/api/address/btc-addr",
       expect.any(Object),
     )
   })
