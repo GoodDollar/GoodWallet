@@ -2,9 +2,11 @@ import type {
   ParsedBalanceSchema,
   SUPPORTED_UTXO_FAMILIES,
 } from "@/chain/provider/Bitcoin/types"
+import type { Tx } from "@/hooks/useLedger/types"
 
 export const ZERO_BALANCE_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000
 const STORAGE_KEY = "goodwallet_utxo_balance_cache"
+const HISTORY_STORAGE_KEY = "goodwallet_utxo_history_cache"
 
 export type CachedUtxoBalance = {
   incoming: number
@@ -12,21 +14,27 @@ export type CachedUtxoBalance = {
   timestamp: number
 }
 
+export type CachedUtxoHistory = {
+  txs: Tx[]
+  timestamp: number
+}
+
 const memoryCache = new Map<string, CachedUtxoBalance>()
+const historyMemoryCache = new Map<string, CachedUtxoHistory>()
 
 const getCacheKey = (family: SUPPORTED_UTXO_FAMILIES, address: string) =>
   `${family}:${address}`
 
-const readStorage = (): Record<string, CachedUtxoBalance> => {
+const readStorage = <T>(storageKey: string): Record<string, T> => {
   if (typeof window === "undefined" || typeof localStorage === "undefined") {
     return {}
   }
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(storageKey)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as unknown
     if (parsed && typeof parsed === "object") {
-      return parsed as Record<string, CachedUtxoBalance>
+      return parsed as Record<string, T>
     }
     return {}
   } catch {
@@ -34,12 +42,12 @@ const readStorage = (): Record<string, CachedUtxoBalance> => {
   }
 }
 
-const writeStorage = (data: Record<string, CachedUtxoBalance>) => {
+const writeStorage = <T>(storageKey: string, data: Record<string, T>) => {
   if (typeof window === "undefined" || typeof localStorage === "undefined") {
     return
   }
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    localStorage.setItem(storageKey, JSON.stringify(data))
   } catch {
     // Ignore storage quota / privacy mode errors
   }
@@ -55,7 +63,7 @@ export const getCachedUtxoBalance = (
     return fromMemory
   }
 
-  const stored = readStorage()[key]
+  const stored = readStorage<CachedUtxoBalance>(STORAGE_KEY)[key]
   if (
     stored &&
     typeof stored.incoming === "number" &&
@@ -80,9 +88,9 @@ export const setCachedUtxoBalance = (
   const entry: CachedUtxoBalance = { incoming, outgoing, timestamp }
   memoryCache.set(key, entry)
 
-  const storage = readStorage()
+  const storage = readStorage<CachedUtxoBalance>(STORAGE_KEY)
   storage[key] = entry
-  writeStorage(storage)
+  writeStorage(STORAGE_KEY, storage)
 
   return entry
 }
@@ -140,11 +148,71 @@ export const fetchAndCacheUtxoBalance = async (
   )
 }
 
+export const getCachedUtxoHistory = (
+  family: SUPPORTED_UTXO_FAMILIES,
+  address: string,
+): CachedUtxoHistory | undefined => {
+  const key = getCacheKey(family, address)
+  const fromMemory = historyMemoryCache.get(key)
+  if (fromMemory) {
+    return fromMemory
+  }
+
+  const stored = readStorage<CachedUtxoHistory>(HISTORY_STORAGE_KEY)[key]
+  if (
+    stored &&
+    Array.isArray(stored.txs) &&
+    typeof stored.timestamp === "number"
+  ) {
+    historyMemoryCache.set(key, stored)
+    return stored
+  }
+
+  return undefined
+}
+
+export const setCachedUtxoHistory = (
+  family: SUPPORTED_UTXO_FAMILIES,
+  address: string,
+  txs: Tx[],
+  timestamp = Date.now(),
+): CachedUtxoHistory => {
+  const key = getCacheKey(family, address)
+  const entry: CachedUtxoHistory = { txs, timestamp }
+  historyMemoryCache.set(key, entry)
+
+  const storage = readStorage<CachedUtxoHistory>(HISTORY_STORAGE_KEY)
+  storage[key] = entry
+  writeStorage(HISTORY_STORAGE_KEY, storage)
+
+  return entry
+}
+
+export const shouldFetchUtxoHistory = (
+  family: SUPPORTED_UTXO_FAMILIES,
+  address: string,
+  now = Date.now(),
+): boolean => {
+  const balance = getCachedUtxoBalance(family, address)
+  if (balance && getUtxoBalanceValue(balance) > 0) {
+    return true
+  }
+
+  const cachedHistory = getCachedUtxoHistory(family, address)
+  if (!cachedHistory) {
+    return true
+  }
+
+  return now - cachedHistory.timestamp >= ZERO_BALANCE_REFRESH_INTERVAL_MS
+}
+
 export const clearUtxoBalanceCache = () => {
   memoryCache.clear()
+  historyMemoryCache.clear()
   if (typeof window !== "undefined" && typeof localStorage !== "undefined") {
     try {
       localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(HISTORY_STORAGE_KEY)
     } catch {
       // Ignore storage errors
     }

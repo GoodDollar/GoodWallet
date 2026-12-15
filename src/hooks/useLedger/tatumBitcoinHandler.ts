@@ -9,8 +9,11 @@ import {
 import {
   fetchAndCacheUtxoBalance,
   getCachedUtxoBalance,
+  getCachedUtxoHistory,
   getUtxoBalanceValue,
+  setCachedUtxoHistory,
   shouldFetchUtxoBalance,
+  shouldFetchUtxoHistory,
 } from "@/chain/provider/Bitcoin/balanceCache"
 import type { SUPPORTED_UTXO_FAMILIES } from "@/chain/provider/Bitcoin/types"
 import {
@@ -40,18 +43,21 @@ export const getAllBitcoinTransactions = async (
   family: SUPPORTED_UTXO_FAMILIES,
   address: string,
 ) => {
-  let balanceEntry = getCachedUtxoBalance(family, address)
+  if (!shouldFetchUtxoHistory(family, address)) {
+    return getCachedUtxoHistory(family, address)?.txs ?? []
+  }
 
-  if (!balanceEntry) {
-    balanceEntry = await fetchAndCacheUtxoBalance(family, address)
-  } else if (getUtxoBalanceValue(balanceEntry) <= 0) {
-    if (!shouldFetchUtxoBalance(family, address)) {
-      return []
-    }
+  let balanceEntry = getCachedUtxoBalance(family, address)
+  if (
+    !balanceEntry ||
+    (getUtxoBalanceValue(balanceEntry) <= 0 &&
+      shouldFetchUtxoBalance(family, address))
+  ) {
     balanceEntry = await fetchAndCacheUtxoBalance(family, address)
   }
 
-  if (!balanceEntry || getUtxoBalanceValue(balanceEntry) <= 0) {
+  if (balanceEntry && balanceEntry.incoming <= 0) {
+    setCachedUtxoHistory(family, address, [])
     return []
   }
 
@@ -69,7 +75,14 @@ export const getAllBitcoinTransactions = async (
     },
   )
 
+  if (!res.ok) {
+    return getCachedUtxoHistory(family, address)?.txs ?? []
+  }
+
   const tatumTxs = await res.json()
+  if (!Array.isArray(tatumTxs)) {
+    return getCachedUtxoHistory(family, address)?.txs ?? []
+  }
   for (const tatumTx of tatumTxs) {
     const uniqueInputs = new Map<string, string>()
     for (const input of tatumTx.inputs) {
@@ -135,5 +148,6 @@ export const getAllBitcoinTransactions = async (
       })
     }
   }
+  setCachedUtxoHistory(family, address, txs)
   return txs
 }
