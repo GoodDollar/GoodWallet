@@ -557,8 +557,17 @@ export const expireUtxoCache = (
   let balanceChanged = false
   for (const [key, entry] of Object.entries(balanceStorage)) {
     if (!targetKey || key === targetKey) {
-      balanceStorage[key] = expireBalanceEntry(entry)
-      memoryCache.set(key, balanceStorage[key])
+      const memEntry = memoryCache.get(key)
+      if (
+        memEntry &&
+        (failedBalanceStorageKeys.has(key) ||
+          memEntry.timestamp >= entry.timestamp)
+      ) {
+        balanceStorage[key] = memEntry
+      } else {
+        balanceStorage[key] = expireBalanceEntry(entry)
+        memoryCache.set(key, balanceStorage[key])
+      }
       expiredBalanceKeys.push(key)
       balanceChanged = true
     }
@@ -591,8 +600,17 @@ export const expireUtxoCache = (
   let historyChanged = false
   for (const [key, entry] of Object.entries(historyStorage)) {
     if (!targetKey || key === targetKey) {
-      historyStorage[key] = expireHistoryEntry(entry)
-      historyMemoryCache.set(key, historyStorage[key])
+      const memEntry = historyMemoryCache.get(key)
+      if (
+        memEntry &&
+        (failedHistoryStorageKeys.has(key) ||
+          memEntry.timestamp >= entry.timestamp)
+      ) {
+        historyStorage[key] = memEntry
+      } else {
+        historyStorage[key] = expireHistoryEntry(entry)
+        historyMemoryCache.set(key, historyStorage[key])
+      }
       expiredHistoryKeys.push(key)
       historyChanged = true
     }

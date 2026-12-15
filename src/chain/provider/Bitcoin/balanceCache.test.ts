@@ -742,4 +742,39 @@ describe("UTXO (Bitcoin & Doge) balance caching and 24h zero-balance throttle", 
       getCachedUtxoHistory(DOGE_FAMILY, "doge-addr")?.txs.map((t) => t.hash),
     ).toEqual(["tx-fresh"])
   })
+
+  it("preserves newer in-memory positive balance during expireUtxoCache when prior storage write failed", () => {
+    const store = new Map<string, string>()
+    const localStorageMock = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v)
+      },
+      removeItem: (k: string) => {
+        store.delete(k)
+      },
+    }
+    vi.stubGlobal("window", {})
+    vi.stubGlobal("localStorage", localStorageMock)
+
+    const t0 = Date.now()
+    const t1 = t0 + 1000
+    // Disk & memory start with 0 balance
+    setCachedUtxoBalance(BITCOIN_FAMILY, "btc-addr", 0, 0, t0)
+
+    // Subsequent positive balance write to storage fails, leaving 0 on disk and 3 in memory
+    localStorageMock.setItem = () => {
+      throw new Error("QuotaExceededError")
+    }
+    setCachedUtxoBalance(BITCOIN_FAMILY, "btc-addr", 3, 0, t1)
+
+    // Expiring cache must keep the newer 3 BTC in memory, not overwrite it with stale disk 0
+    expireUtxoCache(BITCOIN_FAMILY, "btc-addr")
+    const cached = getCachedUtxoBalance(BITCOIN_FAMILY, "btc-addr")
+    expect(cached).toBeDefined()
+    if (cached) {
+      expect(getUtxoBalanceValue(cached)).toBe(3)
+      expect(cached.expired).toBe(true)
+    }
+  })
 })

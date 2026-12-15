@@ -44,4 +44,27 @@ describe("activityHistoryStore.refreshHistory", () => {
     await activityHistoryStore.refreshHistory(addresses, true)
     expect(getTransactionsMock).toHaveBeenCalledTimes(2)
   })
+
+  it("ignores superseded in-flight refresh results when a forced refresh starts concurrently", async () => {
+    let resolveStale!: (value: unknown[]) => void
+    const stalePromise = new Promise<unknown[]>((resolve) => {
+      resolveStale = resolve
+    })
+
+    getTransactionsMock
+      .mockReturnValueOnce(stalePromise)
+      .mockResolvedValueOnce([{ hash: "tx-fresh", timestamp: 200 }])
+
+    const oldRefresh = activityHistoryStore.refreshHistory(addresses, true)
+    const forcedRefresh = activityHistoryStore.refreshHistory(addresses, true)
+    await forcedRefresh
+
+    resolveStale([{ hash: "tx-stale", timestamp: 100 }])
+    await oldRefresh
+
+    expect(activityHistoryStore.perChain.get(1)?.map((tx) => tx.hash)).toEqual([
+      "tx-fresh",
+    ])
+    expect(activityHistoryStore.isLoading).toBe(false)
+  })
 })
