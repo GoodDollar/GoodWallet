@@ -1,6 +1,6 @@
 "use client"
 
-import { type RefObject, useEffect, useRef, useState } from "react"
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useSelectedLayoutSegment } from "next/navigation"
 import { useDebouncedEffect } from "@react-hookz/web"
@@ -11,6 +11,7 @@ import { useSnapshot } from "valtio"
 import { useTranslation } from "translations"
 import { AnalyticsEventTypes } from "@/analytics/types"
 import { useAnalytics } from "@/analytics/useAnalytics"
+import { expireUtxoCache } from "@/chain/provider/Bitcoin/balanceCache"
 import { RoundButton } from "@/components/Form/RoundButton/RoundButton"
 import { BottomSheet } from "@/components/Snippet/BottomSheet/BottomSheet"
 import { useBottomSheetSnapshot } from "@/components/Snippet/BottomSheet/bottomSheetStore"
@@ -18,12 +19,14 @@ import { config } from "@/config"
 import { claimUBIStore } from "@/gooddollar/stores/ubiStore"
 import { useRouteTransition } from "@/hooks/useRouteTransition"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { refreshAmounts } from "@/hooks/useTokenBalances/stores/amountsStore"
 import { useSessionContext } from "@/login"
 import { useDefaultLoginMethod } from "@/sections/Login/useDefaultLoginMethod"
 import {
   INITIALIZE_WALLET_CONNECT_KEY,
   walletConnectState,
 } from "@/sections/WalletConnect/store/walletConnectStore"
+import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 import { pwaVersionStore } from "@/stores/versioningStore"
 import { isDeltaMobile, isPasskeyEnabled } from "@/utils/getClientEnvironment"
 import { postMessageToReactNative } from "@/utils/messageReactNative"
@@ -88,6 +91,12 @@ export default function WalletSection({
 
   const { tokens, balances, isValidating } = useTokenBalances()
   const { sessions, initializeWalletConnect } = useSnapshot(walletConnectState)
+
+  const handleForceRefresh = useCallback(() => {
+    expireUtxoCache()
+    refreshAmounts(tokens, addresses, "all")
+    activityHistoryStore.refreshHistory(addresses, true)
+  }, [tokens, addresses])
 
   const { title, subtitle, onBack } = useBottomSheetSnapshot()
   const isBottomSheetOpen = useSelectedLayoutSegment() === "(bottomsheet)"
@@ -249,6 +258,7 @@ export default function WalletSection({
                 : balances?.aggregatedUsdValue
             }
             isLoadingValue={config.playwrightTestMode ? false : isValidating}
+            onRefresh={handleForceRefresh}
           />
           <div
             ref={actionButtonsRef}
