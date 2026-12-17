@@ -233,3 +233,75 @@ test("selects the invite rewards tab when navigating within the already open Goo
     "false",
   )
 })
+
+test("force-refreshes UTXO balances when clicking the refresh button near total balance", async ({
+  page,
+}) => {
+  let mempoolBalanceRequests = 0
+  await page.context().route("**/*", (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === "/api/tokens") {
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          tokens: {
+            "20000000000001": [
+              {
+                address: "bitcoin",
+                chainId: 20000000000001,
+                symbol: "BTC",
+                decimals: 8,
+                name: "Bitcoin",
+                priceUSD: "100000",
+              },
+            ],
+          },
+        }),
+      })
+    }
+    if (
+      url.hostname === "mempool.space" &&
+      url.pathname.startsWith("/api/address/")
+    ) {
+      mempoolBalanceRequests += 1
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          chain_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+          mempool_stats: { funded_txo_sum: 0, spent_txo_sum: 0 },
+        }),
+      })
+    }
+    if (url.hostname === "fonts.googleapis.com") {
+      return route.fulfill({
+        contentType: "text/css",
+        body: '@font-face { font-family: "Inter"; src: local("Arial"); }',
+      })
+    }
+    return url.hostname === "localhost" ? route.continue() : route.abort()
+  })
+
+  await page.addInitScript(() => {
+    localStorage.setItem("ShowWelcomeDialog", "false")
+    localStorage.setItem("defaultLoginMethod", JSON.stringify("testlogin"))
+    localStorage.setItem("Tracking_Sentry", "denied")
+    localStorage.setItem("Tracking_Amplitude", "denied")
+    sessionStorage.setItem("gd-claim-view-seen", "true")
+    sessionStorage.removeItem("deep_link_url")
+  })
+
+  await login(page)
+  await expect(page.getByText("$124.68")).toBeVisible()
+  await expect.poll(() => mempoolBalanceRequests).toBeGreaterThanOrEqual(1)
+  const initialCount = mempoolBalanceRequests
+
+  const refreshButton = page.getByRole("button", { name: "Refresh balances" })
+  await expect(refreshButton).toBeVisible()
+  await refreshButton.click()
+
+  // Clicking refresh must not open the currency selector drawer
+  await expect(page.getByText("EUR", { exact: true })).toHaveCount(0)
+
+  // Force refresh clears UTXO cache and triggers a fresh balance request
+  await expect.poll(() => mempoolBalanceRequests).toBeGreaterThan(initialCount)
+})
