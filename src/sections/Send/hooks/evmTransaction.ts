@@ -1,4 +1,5 @@
 import { useCallback } from "react"
+import type { TransactionReceipt } from "ethers/providers"
 import { parseUnits } from "ethers/utils"
 import type { SWRConfiguration, SWRResponse } from "swr"
 import { default as useSWRImmutable } from "swr/immutable"
@@ -11,17 +12,21 @@ import {
   estimateGasLimit,
   estimateTypeAndFees,
   isAmountSafe,
+  isConfirmedTxFailure,
   normalizeEvmAddress,
   parseAmount,
   sendTx,
+  type VerifiedWalletSubmission,
   ZERO_ADDRESS,
 } from "ethers-utils"
 import { getChainProvider } from "@/chain/provider/provider"
 import { TxDirection } from "@/hooks/useLedger/types"
 import { useSessionContext } from "@/login"
+import { sessionState } from "@/login/context/SessionContext/state"
 import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 import { mulWithTokenBalanceUsdPrice } from "@/tokens/utils"
 
+import type { SendSubmission } from "../components/SendConfirmDialog/types"
 import { useFormSnapshot } from "./form"
 import {
   useAmountLimits,
@@ -253,6 +258,42 @@ export const useIsTransactionValid = (): boolean => {
   return true
 }
 
+export const handleTrxMinedOutcome = (
+  trxMinedPromise: Promise<TransactionReceipt | null>,
+  chainId: number,
+  hash: string,
+  accountToken: number,
+  verifiedSubmissionPromise?: Promise<VerifiedWalletSubmission | undefined>,
+) => {
+  void verifiedSubmissionPromise?.then((submission) => {
+    if (submission) {
+      activityHistoryStore.recordVerifiedSubmission(submission, accountToken)
+    }
+  })
+  return trxMinedPromise
+    .then((receipt) => {
+      if (!receipt) return
+      if (receipt.hash.toLowerCase() !== hash.toLowerCase()) {
+        activityHistoryStore.replacePropagatingTx(
+          chainId,
+          hash,
+          receipt.hash,
+          accountToken,
+        )
+      }
+      activityHistoryStore.confirmPropagatingTx(
+        chainId,
+        receipt.hash,
+        accountToken,
+      )
+    })
+    .catch((err) => {
+      if (isConfirmedTxFailure(err)) {
+        activityHistoryStore.removePropagatingTx(chainId, hash, accountToken)
+      }
+    })
+}
+
 export const useSubmitTransaction = () => {
   const { signer } = useSessionContext()
 
@@ -266,55 +307,82 @@ export const useSubmitTransaction = () => {
 
   const isTransactionValid = useIsTransactionValid()
 
-  return useCallback(async () => {
-    if (isTransactionValid !== true) {
-      throw new Error(`Cannot send transaction: transaction is not valid`)
-    }
+  return useCallback(
+    async ({ session, accountToken }: SendSubmission) => {
+      if (isTransactionValid !== true) {
+        throw new Error(`Cannot send transaction: transaction is not valid`)
+      }
 
-    if (
-      !amountInCrypto ||
-      !signer ||
-      !selectedToken ||
-      !broadcastRequest ||
-      !broadcastOptions ||
-      gasLimit === undefined
-    ) {
-      throw new Error(`Cannot send transaction: missing data`)
-    }
+      if (
+        !amountInCrypto ||
+        !signer ||
+        !selectedToken ||
+        !broadcastRequest ||
+        !broadcastOptions ||
+        gasLimit === undefined
+      ) {
+        throw new Error(`Cannot send transaction: missing data`)
+      }
 
-    const { address, chainId } = selectedToken
-    return sendTx(
-      signer.EVM,
-      gasLimit,
+      const { address, chainId } = selectedToken
+      const assertActive = () => {
+        if (sessionState.session !== session || session.signer !== signer) {
+          throw new Error(
+            "GoodWallet session changed. Please review the send again.",
+          )
+        }
+      }
+      return sendTx(
+        signer.EVM,
+        gasLimit,
+        broadcastRequest,
+        broadcastOptions,
+        false,
+        assertActive,
+      ).then(async ({ hash, trxMinedPromise, verifiedSubmissionPromise }) => {
+        addPropagatingTx(
+          {
+            hash,
+            status: signer.EVM.submitTransaction
+              ? "submitted-unconfirmed"
+              : undefined,
+            chainId: chainId,
+            method: "Sent",
+            txDirection: TxDirection.OUTGOING,
+            from: signer.EVM.address,
+            to: broadcastRequest.to
+              ? broadcastRequest.to.toString().toLowerCase()
+              : "0x0",
+            tokenAddress: address,
+            amount: amountInCrypto,
+            timestamp: new Date().getTime() / 1000,
+          },
+          accountToken,
+        )
+
+        handleTrxMinedOutcome(
+          trxMinedPromise,
+          chainId,
+          hash,
+          accountToken,
+          verifiedSubmissionPromise,
+        )
+
+        return { hash, trxMinedPromise }
+      })
+    },
+    [
+      isTransactionValid,
+      amountInCrypto,
+      signer,
+      selectedToken,
       broadcastRequest,
       broadcastOptions,
-    ).then(async ({ hash, trxMinedPromise }) => {
-      addPropagatingTx({
-        hash,
-        chainId: chainId,
-        method: "Sent",
-        txDirection: TxDirection.OUTGOING,
-        from: signer.EVM.address,
-        to: broadcastRequest.to
-          ? broadcastRequest.to.toString().toLowerCase()
-          : "0x0",
-        tokenAddress: address,
-        amount: amountInCrypto,
-        timestamp: new Date().getTime() / 1000,
-      })
-      return { hash, trxMinedPromise }
-    })
-  }, [
-    isTransactionValid,
-    amountInCrypto,
-    signer,
-    selectedToken,
-    broadcastRequest,
-    broadcastOptions,
-    gasLimit,
-    selectedNativeToken,
-    addPropagatingTx,
-  ])
+      gasLimit,
+      selectedNativeToken,
+      addPropagatingTx,
+    ],
+  )
 }
 
 type UseEstimateTypeAndFeesHook = SWRResponse<BroadcastOptions>

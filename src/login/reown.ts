@@ -1,8 +1,10 @@
 import { type CreateAppKit, createAppKit } from "@reown/appkit"
 import { EthersAdapter } from "@reown/appkit-adapter-ethers"
+import { Lock } from "async-await-mutex-lock"
 import {
   BrowserProvider,
   type Eip1193Provider,
+  type JsonRpcSigner,
   type TransactionRequest,
 } from "ethers"
 
@@ -12,7 +14,8 @@ import { AVAILABLE_EVM_CHAINS } from "@/chain/chains"
 import type { Chain } from "@/chain/types"
 import { config } from "@/config"
 
-import type { ISignerSession } from "./types"
+import { sessionState } from "./context/SessionContext/state"
+import type { EVMSigner, ISignerSession } from "./types"
 
 type GetReownSessionOptions = {
   interactive?: boolean
@@ -30,6 +33,13 @@ export class ReownConnectionCancelledError extends Error {
 
 let appKitPromise: Promise<AppKit> | undefined
 let appKitInstance: AppKit | undefined
+
+// A wallet-operation lock serialises the ensureChain → sign/submit sequence so
+// concurrent operations (e.g. parallel claims) cannot interleave chain switches.
+// The lock key is a constant string because there is only one connected wallet
+// at a time and all signing shares a single EIP-1193 provider.
+const CHAIN_OP_LOCK_KEY = "reown"
+const chainOpLock = new Lock<string>()
 
 const getMetadata = () => {
   const { name, description, icons } = manifest()
@@ -207,7 +217,11 @@ const connectAddress = async (appKit: AppKit, interactive: boolean) => {
 const isSameAddress = (a?: string, b?: string) =>
   !!a && !!b && a.toLowerCase() === b.toLowerCase()
 
-const getWalletSigner = async (appKit: AppKit, address: string) => {
+const getWalletSigner = async (
+  appKit: AppKit,
+  address: string,
+  assertActive: () => void,
+) => {
   if (!isSameAddress(appKit.getAddress("eip155"), address)) {
     throw new Error("Connected wallet account changed. Please reconnect.")
   }
@@ -216,7 +230,21 @@ const getWalletSigner = async (appKit: AppKit, address: string) => {
     throw new Error("Connected provider not available")
   }
   // A fresh provider avoids ethers "network changed" errors after switching.
-  return await new BrowserProvider(walletProvider, "any").getSigner(address)
+  return await new BrowserProvider(
+    {
+      request(args) {
+        // Ethers can await gas estimates or other preparation before sending.
+        if (
+          walletSigningMethods.has(args.method) ||
+          args.method === "eth_requestAccounts"
+        ) {
+          assertActive()
+        }
+        return walletProvider.request(args)
+      },
+    },
+    "any",
+  ).getSigner(address)
 }
 
 const ensureChain = async (
@@ -235,18 +263,6 @@ const ensureChain = async (
   if (Number(appKit.getChainId()) !== targetChainId) {
     throw new Error(`Please switch your wallet to ${chain.name}`)
   }
-}
-
-const submitTransaction = async (
-  appKit: AppKit,
-  address: string,
-  tx: TransactionRequest,
-): Promise<string> => {
-  await ensureChain(appKit, tx.chainId)
-  const signer = await getWalletSigner(appKit, address)
-  // The wallet owns nonce and fee selection for transactions it submits.
-  const { nonce: _nonce, ...request } = tx
-  return await signer.sendUncheckedTransaction(request)
 }
 
 export const getReownSession = async (
@@ -270,56 +286,155 @@ export const getReownSession = async (
     throw new Error("Connected provider not available")
   }
 
-  return {
+  const assertSessionActive = () => {
+    if (sessionState.session !== session) {
+      throw new Error("GoodWallet session changed. Please reconnect.")
+    }
+  }
+
+  const withWalletSigner = async <T>(
+    assertActive: () => void,
+    run: (signer: JsonRpcSigner) => Promise<T>,
+    chainId?: TransactionRequest["chainId"],
+  ): Promise<T> => {
+    // Hold the lock through the full switch → sign/submit sequence.
+    await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
+    try {
+      assertActive()
+      if (chainId != null) {
+        await ensureChain(appKit, chainId)
+        assertActive()
+      }
+      const signer = await getWalletSigner(
+        appKit,
+        connectedAddress,
+        assertActive,
+      )
+      assertActive()
+      return await run(signer)
+    } finally {
+      chainOpLock.release(CHAIN_OP_LOCK_KEY)
+    }
+  }
+
+  const createSigner = (assertActive: () => void): EVMSigner => ({
+    address: connectedAddress,
+    signMessage: (message) =>
+      withWalletSigner(assertActive, (signer) => signer.signMessage(message)),
+    signTypedData: (domain, types, value) =>
+      withWalletSigner(
+        assertActive,
+        (signer) => signer.signTypedData(domain, types, value),
+        domain.chainId,
+      ),
+    signTransaction: async () => {
+      throw new Error("Connected wallets cannot sign raw transactions")
+    },
+    submitTransaction: ({ nonce: _nonce, ...request }) =>
+      // The wallet owns nonce and fee selection for transactions it submits.
+      withWalletSigner(
+        assertActive,
+        (signer) => signer.sendUncheckedTransaction(request),
+        request.chainId,
+      ),
+    withOperationGuard: (assertOperationActive) =>
+      createSigner(() => {
+        assertActive()
+        assertOperationActive()
+      }),
+  })
+
+  const session: ISignerSession = {
     type: "REOWN",
     sessionOrigin,
     authProvider,
     address: connectedAddress,
     userName: connectedAddress,
-    signer: {
-      EVM: {
-        address: connectedAddress,
-        signMessage: async (message) =>
-          (await getWalletSigner(appKit, connectedAddress)).signMessage(
-            message,
-          ),
-        signTypedData: async (domain, types, value) => {
-          await ensureChain(appKit, domain.chainId)
-          return (
-            await getWalletSigner(appKit, connectedAddress)
-          ).signTypedData(domain, types, value)
-        },
-        signTransaction: async () => {
-          throw new Error("Connected wallets cannot sign raw transactions")
-        },
-        submitTransaction: (tx) =>
-          submitTransaction(appKit, connectedAddress, tx),
-      },
-    },
+    signer: { EVM: createSigner(assertSessionActive) },
   }
+  return session
 }
 
-// EIP-1193 provider of the connected wallet, switched to chainId when given.
+// Wallet RPCs that can sign or broadcast, including LI.FI approvals,
+// permits, batches, and viem's wallet_sendTransaction fallback.
+const walletSigningMethods = new Set([
+  "eth_sendTransaction",
+  "wallet_sendTransaction",
+  "wallet_sendCalls",
+  "eth_signTypedData_v4",
+  "personal_sign",
+])
+
+// Return a chain-bound provider for LiFi. Acquiring a client does not reserve
+// the wallet until submission; each signing RPC must switch again under lock.
 export const getReownEip1193Provider = async (
   address: string,
-  chainId?: number,
+  chainId: number | undefined,
+  assertSessionActive: () => void,
+  chainRequest: (
+    chainId: number,
+    args: Parameters<Eip1193Provider["request"]>[0],
+  ) => Promise<unknown>,
 ) => {
   const appKit = await getAppKit()
-  await ensureChain(appKit, chainId)
-  if (!isSameAddress(appKit.getAddress("eip155"), address)) {
-    throw new Error("Connected wallet account changed. Please reconnect.")
+  const getProvider = () => {
+    assertSessionActive()
+    if (!isSameAddress(appKit.getAddress("eip155"), address)) {
+      throw new Error("Connected wallet account changed. Please reconnect.")
+    }
+    const provider = appKit.getProvider<Eip1193Provider>("eip155")
+    if (!provider) {
+      throw new Error("Connected provider not available")
+    }
+    return provider
   }
-  const provider = appKit.getProvider<Eip1193Provider>("eip155")
-  if (!provider) {
-    throw new Error("Connected provider not available")
+
+  let targetChainId: number
+  await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
+  try {
+    assertSessionActive()
+    await ensureChain(appKit, chainId)
+    getProvider()
+    targetChainId = Number(appKit.getChainId())
+  } finally {
+    chainOpLock.release(CHAIN_OP_LOCK_KEY)
   }
-  return { provider, chainId: Number(appKit.getChainId()) }
+
+  const provider: Eip1193Provider = {
+    async request(args) {
+      if (walletSigningMethods.has(args.method)) {
+        await chainOpLock.acquire(CHAIN_OP_LOCK_KEY)
+        try {
+          assertSessionActive()
+          await ensureChain(appKit, targetChainId)
+          return await getProvider().request(args)
+        } finally {
+          chainOpLock.release(CHAIN_OP_LOCK_KEY)
+        }
+      }
+      switch (args.method) {
+        case "eth_chainId":
+          return `0x${targetChainId.toString(16)}`
+        case "eth_accounts":
+        case "wallet_getCapabilities":
+        case "wallet_getCallsStatus":
+          return await getProvider().request(args)
+        default:
+          // Chain reads go to the intended RPC even if the wallet has moved.
+          return await chainRequest(targetChainId, args)
+      }
+    },
+  }
+  return { provider, chainId: targetChainId }
 }
 
 // Calls onChange when the wallet switches account or disconnects.
+// onAccountChanged is invoked when a different account is connected.
+// onDisconnected is invoked when the wallet is explicitly disconnected.
 export const watchReownAccount = (
   address: string,
-  onChange: () => void,
+  onAccountChanged: () => void,
+  onDisconnected: () => void,
 ): (() => void) => {
   if (!appKitInstance) {
     return () => undefined
@@ -328,10 +443,13 @@ export const watchReownAccount = (
     if (state.status === "connecting" || state.status === "reconnecting") {
       return
     }
-    const changed = state.isConnected
-      ? !isSameAddress(state.address, address)
-      : state.status === "disconnected"
-    if (changed) onChange()
+    if (state.isConnected) {
+      if (!isSameAddress(state.address, address)) {
+        onAccountChanged()
+      }
+    } else if (state.status === "disconnected") {
+      onDisconnected()
+    }
   }, "eip155")
 }
 

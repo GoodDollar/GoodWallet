@@ -2,37 +2,11 @@
 
 import { useEffect } from "react"
 import { Button } from "ui"
-import { proxy, subscribe, useSnapshot } from "valtio"
+import { useSnapshot } from "valtio"
 
 import dialogStyles from "@/ui/dialog/styles.module.css"
 
-export const sendDialogStore = proxy<{
-  status: "pending" | "accepted" | "rejected"
-  exiting: boolean
-}>()
-
-export const openSendDialog = async () => {
-  sendDialogStore.status = "pending"
-  sendDialogStore.exiting = false
-
-  await new Promise((resolve) => {
-    subscribe(sendDialogStore, () => {
-      if (sendDialogStore.status !== "pending") {
-        resolve(null)
-      }
-    })
-  })
-
-  return sendDialogStore.status as "accepted" | "rejected"
-}
-
-export const updateSendDialogStatus = async (
-  status: "pending" | "accepted" | "rejected",
-) => {
-  sendDialogStore.exiting = true
-  await new Promise((resolve) => setTimeout(resolve, 200))
-  sendDialogStore.status = status
-}
+import { sendDialogStore, updateSendDialogStatus } from "./sendDialogStore"
 
 export const SendConfirmDialog = (props: {
   children: React.ReactNode

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button, createToast, updateToast } from "ui"
 
-import { normalizeEvmAddress } from "ethers-utils"
+import { normalizeEvmAddress, UnconfirmedTransactionError } from "ethers-utils"
 import { AnalyticsEventTypes } from "@/analytics/types"
 import { captureEvent } from "@/analytics/useAnalytics"
 import { getChainProvider } from "@/chain/provider/provider"
@@ -21,19 +21,20 @@ import {
 import { formatTokenAmount } from "@/components/Utils/tokenFormat"
 import { useRouteTransition } from "@/hooks/useRouteTransition"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { sessionState } from "@/login/context/SessionContext/state"
 import { useSelectedCurrency } from "@/stores/currencyStore"
+import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 import { useTranslation } from "@/translations"
 
 import { SendAmount } from "../components/SendAmount"
-import {
-  openSendDialog,
-  SendConfirmDialog,
-} from "../components/SendConfirmDialog/SendConfirmDialog"
 import { resetFormData, useFormSnapshot } from "../hooks/form"
 import { useSelectedTokens } from "../hooks/transaction"
 import { BTCDialogDetails } from "./SendConfirmDialog/BTCDialogDetails"
 import { EVMDialogDetails } from "./SendConfirmDialog/EVMDialogDetails"
+import { SendConfirmDialog } from "./SendConfirmDialog/SendConfirmDialog"
 import { SVMDialogDetails } from "./SendConfirmDialog/SVMDialogDetails"
+import { openSendDialog } from "./SendConfirmDialog/sendDialogStore"
+import type { SubmitSendTransaction } from "./SendConfirmDialog/types"
 import { XRPDialogDetails } from "./SendConfirmDialog/XRPDialogDetails"
 
 export function SendReview() {
@@ -56,8 +57,8 @@ export function SendReview() {
   const [isValid, setIsValid] = useState(false)
 
   //TODO : Refactor later, this is a bit ugly but made like this to avoid changing EVM handling too much
-  const submitTransaction = useRef<() => Promise<unknown>>(async () => {})
-  const setSubmitTransaction = useCallback((fn: () => Promise<unknown>) => {
+  const submitTransaction = useRef<SubmitSendTransaction>(async () => {})
+  const setSubmitTransaction = useCallback((fn: SubmitSendTransaction) => {
     submitTransaction.current = fn
   }, [])
 
@@ -74,8 +75,12 @@ export function SendReview() {
       throw new Error("Amount or selectedToken is missing")
     }
 
+    const session = sessionState.session
+    if (!session) return null
+    const accountToken = activityHistoryStore.getCurrentAccountToken()
+
     const status = await openSendDialog()
-    if (status !== "accepted") return null
+    if (status !== "accepted" || sessionState.session !== session) return null
 
     const formattedAmount = formatTokenAmount(
       amountInCrypto,
@@ -87,7 +92,7 @@ export function SendReview() {
     })
     setIsSending(true)
     submitTransaction
-      .current()
+      .current({ session, accountToken })
       .then(() => {
         const tokenAmount = Number(amountInCrypto)
         const usdAmount =
@@ -113,6 +118,17 @@ export function SendReview() {
         resetFormData()
       })
       .catch((error) => {
+        if (error instanceof UnconfirmedTransactionError) {
+          updateToast({
+            id: toastId,
+            message: sendTranslations.submittedUnconfirmed,
+            status: undefined,
+            autoClose: true,
+          })
+          gotoHome()
+          resetFormData()
+          return
+        }
         captureEvent({
           type: AnalyticsEventTypes.SendFailed,
           chainId: selectedToken.chainId,
