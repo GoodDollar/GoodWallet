@@ -35,3 +35,21 @@ export const getDefaultManageBubbleToken = (
 ): BubbleToken | undefined =>
   findBubbleToken(selected?.chainId, selected?.address) ??
   getManageableBubbleTokens()[0]
+
+/**
+ * What tapping "Manage private balance" does: the Portfolio card, whose locked state says "Unlock to see your private
+ * tokens", unlocks directly; otherwise it opens the Shield / Unshield drawer.
+ */
+export const manageCardAction = (
+  isOnboarded: boolean,
+  variant: "row" | "card",
+): "unlock" | "drawer" =>
+  !isOnboarded && variant === "card" ? "unlock" : "drawer"
+
+/**
+ * The tab the manage drawer opens on: Shield once unlocked, otherwise Unshield, the tab that offers "Unlock private
+ * balance" (shielding alone needs no unlock, but a locked user came for their private balance).
+ */
+export const manageDrawerInitialMode = (
+  isOnboarded: boolean,
+): "shield" | "unshield" => (isOnboarded ? "shield" : "unshield")

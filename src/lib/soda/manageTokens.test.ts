@@ -7,6 +7,8 @@ import { CELO_BUBBLE, CELO_MAINNET_CHAIN_ID } from "./config"
 import {
   getDefaultManageBubbleToken,
   getManageableBubbleTokens,
+  manageCardAction,
+  manageDrawerInitialMode,
 } from "./manageTokens"
 
 const gd = CELO_BUBBLE.tokens.find((t) => t.underlyingSymbol === "G$")
@@ -53,5 +55,27 @@ describe("getDefaultManageBubbleToken", () => {
         address: usdc?.underlying.toLowerCase() ?? "",
       }),
     ).toBe(usdc)
+  })
+})
+
+describe("manageCardAction", () => {
+  it("unlocks directly from the locked Portfolio card", () => {
+    expect(manageCardAction(false, "card")).toBe("unlock")
+  })
+
+  it("opens the drawer once unlocked", () => {
+    expect(manageCardAction(true, "card")).toBe("drawer")
+    expect(manageCardAction(true, "row")).toBe("drawer")
+  })
+
+  it("opens the drawer from the locked row", () => {
+    expect(manageCardAction(false, "row")).toBe("drawer")
+  })
+})
+
+describe("manageDrawerInitialMode", () => {
+  it("opens on Shield when unlocked and on Unshield (with the unlock action) when locked", () => {
+    expect(manageDrawerInitialMode(true)).toBe("shield")
+    expect(manageDrawerInitialMode(false)).toBe("unshield")
   })
 })
