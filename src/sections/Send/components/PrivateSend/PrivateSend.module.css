@@ -792,6 +792,34 @@
   background-color: var(--pv-cyan-tint);
 }
 
+/* "Share proof of payment": outlined secondary action above the explorer link. */
+.shareProofButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--pv-cyan-border);
+  background-color: var(--pv-cyan-tint);
+  color: var(--pv-cyan-soft);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.shareProofButton:hover {
+  background-color: rgba(34, 211, 238, 0.16);
+}
+
+.shareProofButton:focus-visible {
+  outline: 2px solid var(--pv-cyan);
+  outline-offset: 2px;
+}
+
 /* Compact phones (390x844 and below) */
 @media (max-width: 400px) {
   .toggleCard,

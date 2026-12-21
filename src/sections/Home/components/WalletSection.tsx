@@ -1,6 +1,13 @@
 "use client"
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
+import {
+  type RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import Link from "next/link"
 import { useSelectedLayoutSegment } from "next/navigation"
 import { useDebouncedEffect } from "@react-hookz/web"
@@ -12,6 +19,7 @@ import { useTranslation } from "translations"
 import { AnalyticsEventTypes } from "@/analytics/types"
 import { useAnalytics } from "@/analytics/useAnalytics"
 import { expireUtxoCache } from "@/chain/provider/Bitcoin/balanceCache"
+import { ShareTxLinkHandler } from "@/components/Bubble/ShareTxLinkHandler"
 import { RoundButton } from "@/components/Form/RoundButton/RoundButton"
 import { BottomSheet } from "@/components/Snippet/BottomSheet/BottomSheet"
 import { useBottomSheetSnapshot } from "@/components/Snippet/BottomSheet/bottomSheetStore"
@@ -345,6 +353,13 @@ export default function WalletSection({
       >
         {children}
       </BottomSheet>
+
+      {/* A verification link (?shareTx=0x…) opens the share drawer on "Verify shared". */}
+      {BUBBLE_PRIVACY_ENABLED && (
+        <Suspense fallback={null}>
+          <ShareTxLinkHandler />
+        </Suspense>
+      )}
     </>
   )
 }

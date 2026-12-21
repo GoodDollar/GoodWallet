@@ -11,9 +11,14 @@ import { AnalyticsEventTypes } from "@/analytics/types"
 import { useAnalytics } from "@/analytics/useAnalytics"
 import { CELO_CHAIN_ID } from "@/chain/chain-ids"
 import { AVAILABLE_CHAINS_IDS, getChainName } from "@/chain/chains"
+import {
+  BubbleShareDrawer,
+  type ShareDrawerTab,
+} from "@/components/Bubble/BubbleShareDrawer"
 import { LoadingSpinner } from "@/components/Snippet/LoadingSpinner"
 import { type Tx, TxDirection } from "@/hooks/useLedger/types"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { getBubbleNetwork } from "@/lib/soda/config"
 import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSessionContext } from "@/login"
 import {
@@ -38,6 +43,11 @@ export const ActivityHistory = () => {
   const [isOpen, setIsOpen] = useState(false)
   const [isChainSelectorOpen, setIsChainSelectorOpen] = useState(false)
   const [item, setItem] = useState<ActivityHistoryItem>()
+  const [shareDrawer, setShareDrawer] = useState<{
+    open: boolean
+    tab: ShareDrawerTab
+    txHash?: string
+  }>({ open: false, tab: "share" })
   const { isLoading, refreshHistory } = useSnapshot(activityHistoryStore)
   const perChain = useSnapshot(activityHistoryStore).perChain
   const { tokens, prices } = useTokenBalances()
@@ -139,6 +149,12 @@ export const ActivityHistory = () => {
             showChainName: selectedChainId === null,
             isPrivate: BUBBLE_PRIVACY_ENABLED && !!tx.isPrivate,
             isShieldOperation: isShieldOperation(tx.method),
+            isPrivateTransfer:
+              BUBBLE_PRIVACY_ENABLED &&
+              !!tx.isPrivate &&
+              getBubbleNetwork(tx.chainId) !== undefined &&
+              tx.method !== SHIELDED_METHOD &&
+              tx.method !== UNSHIELDED_METHOD,
           }
         })
     },
@@ -168,9 +184,33 @@ export const ActivityHistory = () => {
     ]
   }, [normalizedTransactions])
 
+  // Outgoing private transfers, newest first: one-click picks in the share drawer.
+  const recentPrivateTxs = useMemo(
+    () =>
+      normalizedTransactions
+        .filter((tx) => tx.isPrivateTransfer && !tx.incoming)
+        .map((tx) => ({
+          txHash: tx.txHash,
+          symbol: tx.symbol,
+          amount: tx.amount,
+          to: tx.to,
+          timeStamp: tx.timeStamp,
+        })),
+    [normalizedTransactions],
+  )
+
+  const openShare = (tab: ShareDrawerTab, txHash?: string) =>
+    setShareDrawer({ open: true, tab, txHash })
+
   return (
     <div className="h-full">
-      <div className="flex py-2">
+      <div
+        className={
+          BUBBLE_PRIVACY_ENABLED
+            ? "flex flex-wrap items-center gap-2 py-2"
+            : "flex py-2"
+        }
+      >
         <Button
           variant="pill"
           text={
@@ -181,6 +221,14 @@ export const ActivityHistory = () => {
           icon={isChainSelectorOpen ? "ArrowUp" : "ArrowDown"}
           onClick={() => setIsChainSelectorOpen(true)}
         />
+        {BUBBLE_PRIVACY_ENABLED && (
+          <Button
+            variant="pill"
+            icon="BsShieldCheck"
+            text={translations.bubble.share.openShare}
+            onClick={() => openShare("share")}
+          />
+        )}
       </div>
 
       {isLoading &&
@@ -223,8 +271,30 @@ export const ActivityHistory = () => {
       </Drawer>
 
       <Drawer open={isOpen} onClose={() => setIsOpen(false)}>
-        {item && <SliderItem {...item} />}
+        {item && (
+          <SliderItem
+            {...item}
+            onShare={
+              item.isPrivateTransfer
+                ? () => {
+                    setIsOpen(false)
+                    openShare("share", item.txHash)
+                  }
+                : undefined
+            }
+          />
+        )}
       </Drawer>
+
+      {BUBBLE_PRIVACY_ENABLED && (
+        <BubbleShareDrawer
+          isOpen={shareDrawer.open}
+          onClose={() => setShareDrawer((state) => ({ ...state, open: false }))}
+          initialTab={shareDrawer.tab}
+          initialTxHash={shareDrawer.txHash}
+          recentPrivateTxs={recentPrivateTxs}
+        />
+      )}
     </div>
   )
 }

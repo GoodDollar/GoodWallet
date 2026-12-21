@@ -30,6 +30,8 @@ export type ActivityHistoryItem = {
   isPrivate?: boolean
   /** A private entry whose amount is public on-chain (shield / unshield); a private transfer's is encrypted. */
   isShieldOperation?: boolean
+  /** A Bubble private transfer (not a shield / unshield): it can be shared with a viewer. */
+  isPrivateTransfer?: boolean
 }
 
 type ActivityHistoryItemProps = {

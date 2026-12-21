@@ -243,6 +243,70 @@ const en: TypedTranslations = {
       awaitRelease: (symbol) => `Releasing your ${symbol}`,
       claim: (symbol) => `Claiming your ${symbol}`,
     },
+    share: {
+      openShare: "Share / Verify",
+      title: "Private transaction sharing",
+      tabsLabel: "Share or verify a private transaction",
+      tabShare: "Share access",
+      tabVerify: "Verify shared",
+      recentLabel: "Recent private transfers",
+      txHashLabel: "Transaction hash (0x...)",
+      viewerLabel: "Viewer wallet address (0x...)",
+      shareExplanation:
+        "Grants this wallet on-chain permission to decrypt this transaction's amount. Only this transaction is shared.",
+      grant: "Grant read access",
+      grantedTitle: "Read access granted",
+      alreadyPermittedTitle: "Access already granted",
+      grantedDescription:
+        "This wallet can now verify and decrypt the amount of this transaction.",
+      alreadyPermittedDescription:
+        "This wallet could already decrypt this transaction. No new permission was needed.",
+      viewer: "Viewer",
+      transaction: "Transaction",
+      copyLink: "Copy verification link",
+      copied: "Copied!",
+      viewPermitTx: "View permit tx",
+      shareAnother: "Share another",
+      sharedByYou: "Shared by you",
+      copyLinkShort: "Copy link",
+      verifyTxHashLabel: "Shared transaction hash (0x...)",
+      verify: "Verify & decrypt",
+      verifyExplanation:
+        "Checks on-chain that your wallet may read this transaction, then decrypts the amount with your own private key.",
+      permittedLockedTitle: "Your wallet is permitted",
+      permittedLockedDescription:
+        "Unlock your private balance to decrypt the amount of this transaction.",
+      unlockToDecrypt: "Unlock to decrypt amount",
+      verifiedBadge: "On-chain permission verified",
+      amount: "Amount",
+      from: "From",
+      to: "To",
+      network: "Network",
+      timestamp: "Time",
+      viewOnExplorer: "View on explorer",
+      notPermittedTitle: "Not permitted for your wallet",
+      notPermittedDescription:
+        "Ask the sender to grant read access to your wallet address.",
+      yourWallet: "Your wallet",
+      copyMyAddress: "Copy my address",
+      shareProof: "Share proof of payment",
+      sharePrivateTx: "Share private transaction",
+      signInRequired: "Sign in to share or verify private transactions.",
+      grantFailed: "Could not grant access",
+      verifyFailed: "Could not verify",
+      errors: {
+        invalidHash:
+          "Enter a valid transaction hash (0x followed by 64 characters).",
+        invalidViewer:
+          "Enter a valid wallet address (0x followed by 40 characters).",
+        selfViewer: "That is your own wallet. Enter the viewer's address.",
+        txNotFound: "This transaction was not found on Celo.",
+        notConfidentialTransfer:
+          "This transaction is not a private transfer, so there is nothing to share.",
+        notAllowedToShare:
+          "Only the sender or recipient of this transfer can share it.",
+      },
+    },
     privateSend: {
       // Step 1: Send form
       publicLabel: "Public",
