@@ -1,6 +1,7 @@
 import { useCallback } from "react"
 import { parseUnits } from "ethers/utils"
 import type { SWRConfiguration, SWRResponse } from "swr"
+import useSWR from "swr"
 import { default as useSWRImmutable } from "swr/immutable"
 import { useSnapshot } from "valtio"
 
@@ -16,8 +17,15 @@ import {
   sendTx,
   ZERO_ADDRESS,
 } from "ethers-utils"
+import { getViemClient } from "@/chain/provider/EVM/viemClients"
 import { getChainProvider } from "@/chain/provider/provider"
 import { TxDirection } from "@/hooks/useLedger/types"
+import type { PrivateSendPlan } from "@/lib/soda/client"
+import {
+  DEFAULT_PRIVATE_SEND_STEPS,
+  requiredNativeBalance,
+} from "@/lib/soda/fees"
+import { useBubbleKeysVersion } from "@/lib/soda/useSodaBalances"
 import { useSessionContext } from "@/login"
 import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 import { mulWithTokenBalanceUsdPrice } from "@/tokens/utils"
@@ -26,11 +34,46 @@ import { useFormSnapshot } from "./form"
 import {
   useAmountLimits,
   useAmountUnits,
+  usePrivateSendState,
   useSelectedTokens,
 } from "./transaction"
 
 export const DEFAULT_ERC20_GAS_LIMIT = BigInt(400_000)
 export const DEFAULT_NATIVE_GAS_LIMIT = BigInt(21_000)
+
+/**
+ * The Bubble plan for the current private send: auto-shield deficit, approval need and per-step gas.
+ * `undefined` when the send is not private.
+ */
+export const usePrivateSendPlan = () => {
+  const { toAddress } = useFormSnapshot()
+  const amountUnits = useAmountUnits()
+  const { isPrivateActive, bubbleToken, soda } = usePrivateSendState()
+  const keysVersion = useBubbleKeysVersion()
+  const client = soda.client
+
+  return useSWR<PrivateSendPlan>(
+    isPrivateActive && bubbleToken && client
+      ? [
+          "privateSendPlan",
+          client.account,
+          bubbleToken.confidential,
+          toAddress ?? "",
+          (amountUnits ?? 0n).toString(),
+          keysVersion,
+        ]
+      : null,
+    () => {
+      if (!client || !bubbleToken) throw new Error("Bubble is not available")
+      return client.planPrivateSend(bubbleToken, toAddress, amountUnits ?? 0n)
+    },
+    {
+      keepPreviousData: true,
+      revalidateOnFocus: false,
+      refreshInterval: 30_000,
+    },
+  )
+}
 
 const useBroadcastRequest = () => {
   const { toAddress } = useFormSnapshot()
@@ -72,13 +115,32 @@ export const useBroadcastOptions = () => {
   return useEstimateTypeAndFees(selectedChainId)
 }
 
+/**
+ * The node's `eth_gasPrice` (base fee + suggested tip) for the selected chain: what a transaction actually pays per
+ * gas, used to price the fee preview. `maxFeePerGas` stays the bound for balance checks.
+ */
+export const useNetworkGasPrice = (enabled = true) => {
+  const { tokenId } = useFormSnapshot()
+  const chainId = tokenId?.chainId
+  return useSWRImmutable(
+    enabled && chainId ? [chainId, "networkGasPrice"] : null,
+    ([chainId]) => getViemClient(chainId).getGasPrice(),
+    { refreshInterval: 10000, keepPreviousData: true },
+  )
+}
+
 const useGasLimit = () => {
   const { isSelectedTokenERC20 } = useSelectedTokens()
   const { data: broadcastRequest } = useBroadcastRequest()
   const { signer } = useSessionContext()
+  const { isPrivateActive } = usePrivateSendState()
+  const { data: privatePlan } = usePrivateSendPlan()
   const from = signer?.EVM.address
-  return useSWRImmutable(
-    broadcastRequest && from && isSelectedTokenERC20 !== undefined
+  const publicGasLimit = useSWRImmutable(
+    !isPrivateActive &&
+      broadcastRequest &&
+      from &&
+      isSelectedTokenERC20 !== undefined
       ? [broadcastRequest, from, isSelectedTokenERC20, "estimateGasLimit"]
       : null,
     async ([broadcastRequest, from, isSelectedTokenERC20]) => {
@@ -89,6 +151,8 @@ const useGasLimit = () => {
     },
     { keepPreviousData: true },
   )
+  // Private: approve (if needed) + wrap (if auto-shielding) + confidentialTransfer.
+  return isPrivateActive ? { data: privatePlan?.totalGas } : publicGasLimit
 }
 
 export const useGasCosts = () => {
@@ -100,6 +164,8 @@ export const useGasCosts = () => {
       : broadcastOptions.maxFeePerGas)
 
   const { data: gasLimit } = useGasLimit()
+  const { isPrivateActive } = usePrivateSendState()
+  const { data: privatePlan } = usePrivateSendPlan()
   const {
     selectedToken,
     selectedNativeToken,
@@ -117,7 +183,14 @@ export const useGasCosts = () => {
     return
   }
 
-  const maxGasCost = gasLimit * maxFeePerGas
+  // A private send is several transactions, each refunded what it does not use: it needs the largest
+  // "spent so far + next step's limit" (see requiredNativeBalance), not the sum of every limit at the max fee.
+  const maxGasCost = isPrivateActive
+    ? requiredNativeBalance(
+        privatePlan?.steps ?? DEFAULT_PRIVATE_SEND_STEPS,
+        maxFeePerGas,
+      )
+    : gasLimit * maxFeePerGas
 
   const nativeTokenBalanceUnits = parseUnits(
     selectedNativeTokenBalance?.amount ?? "0",
@@ -193,6 +266,9 @@ export const useIsTransactionValid = (): boolean => {
   } = useSelectedTokens()
   const gasCosts = useGasCosts()
   const amountLimits = useAmountLimits()
+  const { isPrivateActive, spendableUnits } = usePrivateSendState()
+  const { data: privatePlan } = usePrivateSendPlan()
+  const amountUnits = useAmountUnits()
 
   if (
     !toAddress ||
@@ -250,6 +326,23 @@ export const useIsTransactionValid = (): boolean => {
     return false
   }
 
+  if (isPrivateActive) {
+    // A confidential transfer the balance does not cover moves zero instead of reverting: block it up front.
+    if (
+      spendableUnits === undefined ||
+      amountUnits === undefined ||
+      amountUnits > spendableUnits ||
+      !privatePlan ||
+      privatePlan.amount !== amountUnits ||
+      privatePlan.insufficient
+    ) {
+      console.debug(
+        "Transaction is not valid: private amount exceeds public + private balance",
+      )
+      return false
+    }
+  }
+
   return true
 }
 
@@ -265,10 +358,16 @@ export const useSubmitTransaction = () => {
   const { addPropagatingTx } = useSnapshot(activityHistoryStore)
 
   const isTransactionValid = useIsTransactionValid()
+  const { isPrivateActive } = usePrivateSendState()
 
   return useCallback(async () => {
     if (isTransactionValid !== true) {
       throw new Error(`Cannot send transaction: transaction is not valid`)
+    }
+
+    if (isPrivateActive) {
+      // Private sends run step by step in the Private Send flow (see usePrivateSendRunner).
+      throw new Error(`Private sends go through the Private Send flow`)
     }
 
     if (
@@ -314,6 +413,7 @@ export const useSubmitTransaction = () => {
     gasLimit,
     selectedNativeToken,
     addPropagatingTx,
+    isPrivateActive,
   ])
 }
 

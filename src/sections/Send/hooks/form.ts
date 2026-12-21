@@ -1,5 +1,6 @@
 import { proxy, useSnapshot } from "valtio"
 
+import { isBubbleSupported } from "@/lib/soda/config"
 import type { TokenIdentifier } from "@/tokens/types"
 
 type SendForm = {
@@ -9,6 +10,8 @@ type SendForm = {
   tokenId: TokenIdentifier | undefined
   amountInSelectedCurrency: string | undefined
   show: "crypto" | "selectedCurrency"
+  /** Send through Bubble ERC-7984 (amount encrypted on-chain). Only for supported Celo tokens. */
+  isPrivate: boolean
 }
 
 const formState = proxy<SendForm>({
@@ -18,6 +21,7 @@ const formState = proxy<SendForm>({
   tokenId: undefined,
   amountInSelectedCurrency: undefined,
   show: "crypto",
+  isPrivate: false,
 })
 
 export const useFormSnapshot = () => useSnapshot(formState)
@@ -27,8 +31,16 @@ export const setToAddress = (toAddress: string | undefined) =>
 export const setToEns = (toEns: string | undefined) => (formState.toEns = toEns)
 export const setAmount = (amount: string | undefined) =>
   (formState.amountInCrypto = amount)
-export const setTokenId = (tokenId: TokenIdentifier | undefined) =>
-  (formState.tokenId = tokenId)
+export const setTokenId = (tokenId: TokenIdentifier | undefined) => {
+  formState.tokenId = tokenId
+  // Private sends only exist for Bubble tokens; switching to anything else turns it off.
+  if (!isBubbleSupported(tokenId)) {
+    formState.isPrivate = false
+  }
+}
+export const setIsPrivate = (isPrivate: boolean) => {
+  formState.isPrivate = isPrivate && isBubbleSupported(formState.tokenId)
+}
 export const setAmountInSelectedCurrency = (amount: string | undefined) =>
   (formState.amountInSelectedCurrency = amount)
 export const setShow = (show: "crypto" | "selectedCurrency") =>
@@ -40,4 +52,5 @@ export const resetFormData = () => {
   formState.tokenId = undefined
   formState.amountInSelectedCurrency = undefined
   formState.show = "crypto"
+  formState.isPrivate = false
 }

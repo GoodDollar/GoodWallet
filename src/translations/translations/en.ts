@@ -174,6 +174,7 @@ const en: TypedTranslations = {
     failure: (action) => `${action} failed`,
     unshieldPending:
       "Unshield submitted. Your tokens are still being released; your balance will update shortly.",
+    insufficientBalance: "Amount exceeds your public + private balance",
     exceedsPublicBalance: "Amount exceeds your public balance",
     exceedsPrivateBalance: "Amount exceeds your private balance",
     poweredBy: "Bubble by Soda Labs",
@@ -241,6 +242,91 @@ const en: TypedTranslations = {
       unshield: (symbol) => `Unshielding ${symbol}`,
       awaitRelease: (symbol) => `Releasing your ${symbol}`,
       claim: (symbol) => `Claiming your ${symbol}`,
+    },
+    privateSend: {
+      // Step 1: Send form
+      publicLabel: "Public",
+      privateLabel: "Private",
+      unlock: "Unlock",
+      readyOneStep: "Ready from private balance · 1 step",
+      shortTwoSteps: "Private balance is short · 2 steps",
+      insufficient: "Not enough balance for this amount",
+      lockedCue: "Unlock your private balance to see how many steps this takes",
+      toggleTitle: "Send privately",
+      on: "ON",
+      off: "OFF",
+      toggleSubtitle: "Hides transfer details on-chain",
+      infoButtonLabel: "What does sending privately hide?",
+      infoToday: "Today, the transfer amount is encrypted on-chain.",
+      infoFuture:
+        "In the future, privacy will expand to sender and recipient anonymity and hidden token types.",
+      lowGasTitle: (nativeSymbol) =>
+        `Add a little ${nativeSymbol} for the network fee`,
+      lowGasSubtitle: (fee, nativeSymbol) =>
+        `About ${fee} of ${nativeSymbol} is needed`,
+      topUp: "Top up",
+      topUpTitle: (nativeSymbol, networkName) =>
+        `Add ${nativeSymbol} on the ${networkName} network`,
+      topUpExplanation: (nativeSymbol, networkName, fee) =>
+        `Network fees on ${networkName} are paid in ${nativeSymbol} (about ${fee} per transfer). Send ${nativeSymbol} on the ${networkName} network — not Ethereum — to your ${networkName} wallet address below.`,
+      topUpAddressNote: (networkName) =>
+        `${networkName} addresses start with 0x, just like Ethereum. When sending from an exchange or another wallet, make sure to pick the ${networkName} network.`,
+      topUpAddressLabel: (networkName) => `Your ${networkName} address`,
+      topUpScan: (nativeSymbol, networkName) =>
+        `Scan to send ${nativeSymbol} on ${networkName}`,
+      copyAddress: "Copy address",
+      // Step 2: Review
+      reviewTitle: "Review private send",
+      privacyOn: "Privacy: ON",
+      detailsHidden: "Details hidden on-chain",
+      stepsBadge: (count) => (count === 1 ? "1 step" : `${count} steps`),
+      oneStepNote:
+        "Only 1 step when your private balance already covers the amount",
+      approvalNote: (symbol) =>
+        `Your first shield of ${symbol} also needs a one-time token approval`,
+      from: "From",
+      network: "Network",
+      networkFee: "Network fee",
+      confirm: "Confirm & send privately",
+      back: "Back",
+      // Step copy (review preview + progress)
+      approveTitle: "One-time approval",
+      approveDescription: (symbol) => `Allow shielding ${symbol}`,
+      approveSigning: (symbol) =>
+        `One-time token approval to allow shielding ${symbol}`,
+      shieldTitle: (amount) => `Shield ${amount}`,
+      shieldDescription: "Move to your private balance",
+      shieldSigning: (amount) =>
+        `Shield ${amount} into your private balance — funds stay in your wallet`,
+      transferTitle: "Confidential transfer",
+      transferDescription: (amount, recipient) =>
+        `Send ${amount} privately to ${recipient}`,
+      transferSigning: (amount, recipient) =>
+        `Approve sending ${amount} privately to ${recipient}. Transfer details stay hidden on-chain.`,
+      // Step 3: Progress
+      progressTitle: "Sending privately",
+      stepOf: (current, total) => `Step ${current} of ${total}`,
+      action: "Action",
+      amount: "Amount",
+      to: "To",
+      yourPrivateBalance: "Your private balance",
+      fundsStay: "Funds stay in your wallet until signed",
+      statusPreparing: "Preparing…",
+      statusSigning: "Signing…",
+      statusConfirming: "Confirming on the network…",
+      statusVerifying: "Confirmed · verifying the private amount…",
+      statusDone: "Done",
+      statusUpNext: "Up next",
+      statusInProgress: "In progress",
+      statusFailed: "Failed",
+      failedTitle: "Private send didn't go through",
+      retry: "Retry",
+      // Step 4: Receipt
+      sentPrivately: "Sent privately",
+      whatHappened: "What happened",
+      networkFeePaid: "Network fee paid",
+      done: "Done",
+      viewOnExplorer: "View on explorer",
     },
   },
   send: {

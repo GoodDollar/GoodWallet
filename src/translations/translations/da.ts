@@ -175,6 +175,7 @@ const da: TypedTranslations = {
     failure: (action) => `${action} mislykkedes`,
     unshieldPending:
       "Frigivelse sendt. Dine tokens frigives stadig; din saldo opdateres snart.",
+    insufficientBalance: "Beløbet overstiger din offentlige + private saldo",
     exceedsPublicBalance: "Beløbet overstiger din offentlige saldo",
     exceedsPrivateBalance: "Beløbet overstiger din private saldo",
     poweredBy: "Bubble af Soda Labs",
@@ -241,6 +242,91 @@ const da: TypedTranslations = {
       unshield: (symbol) => `Frigiver ${symbol}`,
       awaitRelease: (symbol) => `Frigiver dine ${symbol}`,
       claim: (symbol) => `Henter dine ${symbol}`,
+    },
+    privateSend: {
+      // Trin 1: Send-formular
+      publicLabel: "Offentlig",
+      privateLabel: "Privat",
+      unlock: "Lås op",
+      readyOneStep: "Klar fra privat saldo · 1 trin",
+      shortTwoSteps: "Privat saldo rækker ikke · 2 trin",
+      insufficient: "Ikke nok saldo til dette beløb",
+      lockedCue:
+        "Lås din private saldo op for at se, hvor mange trin det kræver",
+      toggleTitle: "Send privat",
+      on: "TIL",
+      off: "FRA",
+      toggleSubtitle: "Skjuler overførselsdetaljer on-chain",
+      infoButtonLabel: "Hvad skjuler en privat afsendelse?",
+      infoToday: "I dag krypteres overførselsbeløbet on-chain.",
+      infoFuture:
+        "Fremover udvides privatlivet til anonym afsender og modtager samt skjulte tokentyper.",
+      lowGasTitle: (nativeSymbol) =>
+        `Tilføj lidt ${nativeSymbol} til netværksgebyret`,
+      lowGasSubtitle: (fee, nativeSymbol) =>
+        `Der skal bruges ca. ${fee} i ${nativeSymbol}`,
+      topUp: "Fyld op",
+      topUpTitle: (nativeSymbol, networkName) =>
+        `Tilføj ${nativeSymbol} på ${networkName}-netværket`,
+      topUpExplanation: (nativeSymbol, networkName, fee) =>
+        `Netværksgebyrer på ${networkName} betales i ${nativeSymbol} (ca. ${fee} pr. overførsel). Send ${nativeSymbol} på ${networkName}-netværket — ikke Ethereum — til din ${networkName}-wallet-adresse nedenfor.`,
+      topUpAddressNote: (networkName) =>
+        `${networkName}-adresser starter med 0x ligesom Ethereum. Når du sender fra en børs eller en anden wallet, skal du vælge ${networkName}-netværket.`,
+      topUpAddressLabel: (networkName) => `Din ${networkName}-adresse`,
+      topUpScan: (nativeSymbol, networkName) =>
+        `Scan for at sende ${nativeSymbol} på ${networkName}`,
+      copyAddress: "Kopiér adresse",
+      // Trin 2: Gennemse
+      reviewTitle: "Gennemse privat afsendelse",
+      privacyOn: "Privatliv: TIL",
+      detailsHidden: "Detaljer skjult on-chain",
+      stepsBadge: (count) => (count === 1 ? "1 trin" : `${count} trin`),
+      oneStepNote: "Kun 1 trin, når din private saldo allerede dækker beløbet",
+      approvalNote: (symbol) =>
+        `Din første beskyttelse af ${symbol} kræver også en engangsgodkendelse af token`,
+      from: "Fra",
+      network: "Netværk",
+      networkFee: "Netværksgebyr",
+      confirm: "Bekræft og send privat",
+      back: "Tilbage",
+      // Trintekster (gennemse + fremskridt)
+      approveTitle: "Engangsgodkendelse",
+      approveDescription: (symbol) => `Tillad beskyttelse af ${symbol}`,
+      approveSigning: (symbol) =>
+        `Engangsgodkendelse af token, så ${symbol} kan beskyttes`,
+      shieldTitle: (amount) => `Beskyt ${amount}`,
+      shieldDescription: "Flyt til din private saldo",
+      shieldSigning: (amount) =>
+        `Beskyt ${amount} i din private saldo — midlerne bliver i din wallet`,
+      transferTitle: "Fortrolig overførsel",
+      transferDescription: (amount, recipient) =>
+        `Send ${amount} privat til ${recipient}`,
+      transferSigning: (amount, recipient) =>
+        `Godkend at sende ${amount} privat til ${recipient}. Overførselsdetaljerne forbliver skjult on-chain.`,
+      // Trin 3: Fremskridt
+      progressTitle: "Sender privat",
+      stepOf: (current, total) => `Trin ${current} af ${total}`,
+      action: "Handling",
+      amount: "Beløb",
+      to: "Til",
+      yourPrivateBalance: "Din private saldo",
+      fundsStay: "Midlerne bliver i din wallet, indtil der er underskrevet",
+      statusPreparing: "Forbereder…",
+      statusSigning: "Underskriver…",
+      statusConfirming: "Bekræftes på netværket…",
+      statusVerifying: "Bekræftet · det private beløb kontrolleres…",
+      statusDone: "Færdig",
+      statusUpNext: "Næste",
+      statusInProgress: "I gang",
+      statusFailed: "Fejlede",
+      failedTitle: "Den private afsendelse gik ikke igennem",
+      retry: "Prøv igen",
+      // Trin 4: Kvittering
+      sentPrivately: "Sendt privat",
+      whatHappened: "Hvad skete der",
+      networkFeePaid: "Betalt netværksgebyr",
+      done: "Færdig",
+      viewOnExplorer: "Se i explorer",
     },
   },
   send: {

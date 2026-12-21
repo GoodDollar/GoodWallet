@@ -1,0 +1,860 @@
+/*
+ * v3 Private Send UI (Bubble ERC-7984). GoodWallet is dark-only (black page, #111 raised cards), so tints are
+ * explicit rgba values that stay crisp on both --token-bg and --token-bg-raised.
+ *
+ * Text colors are passed to <Text color="--pv-..."> and resolve from the variables below.
+ */
+
+.root {
+  --pv-cyan: #22d3ee;
+  --pv-cyan-soft: #67e8f9;
+  --pv-cyan-border: rgba(34, 211, 238, 0.6);
+  --pv-cyan-tint: rgba(34, 211, 238, 0.1);
+  --pv-slate: #cbd5e1;
+  --pv-slate-border: rgba(148, 163, 184, 0.28);
+  --pv-slate-tint: rgba(148, 163, 184, 0.08);
+  --pv-green: #6ee7b7;
+  --pv-amber: #fbbf24;
+  --pv-amber-border: rgba(251, 191, 36, 0.5);
+  --pv-amber-tint: rgba(251, 191, 36, 0.1);
+  --pv-red: #fca5a5;
+
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+/* ── Public / Private balance line (frameless, under "available to send") ── */
+
+.balances {
+  align-items: center;
+  gap: 2px;
+}
+
+.balanceLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  column-gap: 6px;
+  row-gap: 2px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.balancePublic {
+  color: var(--text-secondary);
+}
+
+.balancePrivate {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--pv-cyan-soft);
+}
+
+.balanceValue {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.balancePublic .balanceValue {
+  color: var(--pv-slate);
+}
+
+.balanceDot {
+  color: var(--text-tertiary, var(--text-secondary));
+}
+
+.unlockLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--pv-cyan);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.unlockLink:hover {
+  color: var(--pv-cyan-soft);
+}
+
+.unlockLink:disabled {
+  opacity: var(--token-disabled-opacity, 0.4);
+  cursor: default;
+}
+
+/* ── Readiness cue (small text, no frame) ───────────────────── */
+
+.cue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.cueReady {
+  color: var(--pv-green);
+}
+
+.cueShort {
+  color: var(--pv-slate);
+}
+
+.cueInsufficient {
+  color: var(--pv-red);
+}
+
+/* ── Privacy toggle card ────────────────────────────────────── */
+
+.toggleCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background-color: var(--token-bg-raised);
+  border: 1px solid var(--token-border);
+  transition: border-color var(--token-duration-fast, 0.15s)
+    var(--token-ease, ease), background-color var(--token-duration-fast, 0.15s)
+    var(--token-ease, ease);
+}
+
+.toggleCardOn {
+  background-color: rgba(34, 211, 238, 0.06);
+  border-color: var(--pv-cyan-border);
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.shieldIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background-color: var(--pv-slate-tint);
+  color: var(--pv-slate);
+}
+
+.shieldIconOn {
+  background-color: var(--pv-cyan-tint);
+  color: var(--pv-cyan);
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.45);
+}
+
+.toggleText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.toggleTitleRow,
+.subtitleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background-color: var(--pv-slate-tint);
+  border: 1px solid var(--pv-slate-border);
+  color: var(--pv-slate);
+}
+
+.badgeOn {
+  background-color: var(--pv-cyan-tint);
+  border-color: var(--pv-cyan-border);
+  color: var(--pv-cyan-soft);
+}
+
+.infoButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  border: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.infoButton:hover,
+.infoButton[aria-expanded="true"] {
+  color: var(--pv-cyan-soft);
+}
+
+.infoPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background-color: var(--pv-cyan-tint);
+  border: 1px solid rgba(34, 211, 238, 0.25);
+}
+
+/* ── Manage private balance (bottom row of the toggle card) ─── */
+
+.manageDivider {
+  height: 1px;
+  margin: 2px 0 0;
+  border: 0;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Before a Bubble token is selected (or for other tokens) the card holds only the manage row. */
+.manageOnlyCard {
+  padding: 8px 14px;
+}
+
+/* The row itself (.manageRow) lives in src/components/Bubble/Bubble.module.css, shared with the Home dashboard. */
+
+/* ── Low gas banner ─────────────────────────────────────────── */
+
+.lowGas {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--pv-amber-tint);
+  border: 1px solid var(--pv-amber-border);
+}
+
+.lowGasIcon {
+  display: inline-flex;
+  color: var(--pv-amber);
+}
+
+.lowGasText {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.topUpButton {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background-color: var(--pv-amber);
+  border: 0;
+  color: #1a1203;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.topUpButton:hover {
+  filter: brightness(1.08);
+}
+
+/* ── Top up gas drawer (rendered in a portal: no .root variables) ── */
+
+.topUpHeader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.topUpIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background-color: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+}
+
+.topUpQr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.topUpQr svg {
+  width: 168px;
+  height: 168px;
+  border-radius: 12px;
+}
+
+.topUpAddress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--token-bg-raised);
+  border: 1px solid var(--token-border);
+}
+
+.topUpAddressValue {
+  max-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-main);
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.topUpNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+/* ── Review / Progress / Receipt ────────────────────────────── */
+
+.screen {
+  gap: 16px;
+  padding-top: 4px;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.amountText {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--text-main);
+  word-break: break-word;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background-color: var(--token-bg-raised);
+  border: 1px solid var(--token-border);
+}
+
+.privacyCard {
+  background: linear-gradient(
+    160deg,
+    rgba(34, 211, 238, 0.1),
+    rgba(26, 133, 255, 0.06)
+  );
+  border: 1.5px solid var(--pv-cyan-border);
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.12);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cardHeaderLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--pv-cyan);
+}
+
+.stepsBadge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background-color: var(--pv-cyan-tint);
+  border: 1px solid var(--pv-cyan-border);
+  color: var(--pv-cyan-soft);
+  white-space: nowrap;
+}
+
+/* Reset the <ol> only. It must not zero a card's padding: `.card .stepList` on Progress used to lose its 14px
+   side padding (this rule came later), so the right-hand "Done" labels touched / clipped at the card border. */
+.stepList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Progress: the list is the card itself; rows carry their own padding so the active row can be tinted. */
+.card.stepCard {
+  gap: 4px;
+  padding: 6px;
+}
+
+/* Receipt: the list sits in a padded card; bleed by the row padding so icons line up with the card title. */
+.receiptList {
+  margin: -4px -10px -6px;
+}
+
+/* Icon | text (shrinks, wraps) | status pill (never shrinks or clips). */
+.stepItem {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background-color var(--token-duration-fast, 0.15s)
+      var(--token-ease, ease),
+    border-color var(--token-duration-fast, 0.15s) var(--token-ease, ease);
+}
+
+.stepItemActive {
+  background-color: rgba(34, 211, 238, 0.07);
+  border-color: rgba(34, 211, 238, 0.3);
+}
+
+.stepItemFailed {
+  background-color: rgba(231, 52, 52, 0.06);
+  border-color: rgba(231, 52, 52, 0.3);
+}
+
+/* Review preview: numbered steps, no status column. */
+.previewItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.statusPill {
+  justify-self: end;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.pillDone {
+  background-color: rgba(110, 231, 183, 0.1);
+  border-color: rgba(110, 231, 183, 0.35);
+  color: var(--pv-green);
+}
+
+.pillActive {
+  background-color: var(--pv-cyan-tint);
+  border-color: var(--pv-cyan-border);
+  color: var(--pv-cyan-soft);
+}
+
+.pillFailed {
+  background-color: rgba(231, 52, 52, 0.12);
+  border-color: rgba(231, 52, 52, 0.4);
+  color: var(--pv-red);
+}
+
+.pillMuted {
+  background-color: var(--pv-slate-tint);
+  border-color: var(--pv-slate-border);
+  color: var(--text-secondary);
+}
+
+.stepNumber {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  background-color: var(--pv-cyan-tint);
+  border: 1px solid var(--pv-cyan-border);
+  color: var(--pv-cyan-soft);
+}
+
+.stepText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+/* Key-value rows separated by hairlines (Review details, Progress active step, Receipt). */
+.detailRows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.detailRows > .row + .row {
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.row > :first-child {
+  flex-shrink: 0;
+}
+
+.rowValue {
+  min-width: 0;
+  justify-content: flex-end;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+/* Progress stepper */
+
+.stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.stepperBar {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+}
+
+.stepperSegment {
+  height: 4px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.segmentActive {
+  background-color: var(--pv-cyan);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.6);
+}
+
+.segmentDone {
+  background-color: var(--pv-green);
+}
+
+.segmentFailed {
+  background-color: var(--red, #e73434);
+}
+
+.statusIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  color: var(--text-secondary);
+}
+
+.statusDone {
+  color: var(--pv-green);
+}
+
+.statusActive {
+  color: var(--pv-cyan);
+}
+
+.statusFailed {
+  color: var(--red, #e73434);
+}
+
+/* Running step: cyan ring spinner over a soft pulse. */
+.statusActive {
+  position: relative;
+}
+
+.statusActive::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background-color: rgba(34, 211, 238, 0.18);
+  animation: pvPulse 1.6s ease-out infinite;
+}
+
+.spinner {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(34, 211, 238, 0.25);
+  border-top-color: var(--pv-cyan);
+  animation: pvSpin 0.8s linear infinite;
+}
+
+.privacyCard .stepList {
+  gap: 10px;
+}
+
+.activePanel {
+  border-color: var(--pv-cyan-border);
+}
+
+/* "Confirming on the network…" line at the bottom of the active panel. */
+.liveStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.liveDot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--pv-cyan);
+  box-shadow: 0 0 6px rgba(34, 211, 238, 0.8);
+  animation: pvBlink 1.4s ease-in-out infinite;
+}
+
+.errorIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding-top: 1px;
+}
+
+.receiptHeader {
+  gap: 6px;
+  padding: 8px 0 4px;
+}
+
+@keyframes pvSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pvPulse {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+@keyframes pvBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statusActive::before,
+  .liveDot {
+    animation: none;
+  }
+
+  .spinner {
+    animation-duration: 2s;
+  }
+}
+
+.errorCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background-color: rgba(231, 52, 52, 0.1);
+  border: 1px solid rgba(231, 52, 52, 0.4);
+  color: var(--pv-red);
+}
+
+/* Receipt */
+
+.receiptBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(34, 211, 238, 0.25),
+    rgba(34, 211, 238, 0.06)
+  );
+  border: 1.5px solid var(--pv-cyan-border);
+  box-shadow: 0 0 28px rgba(34, 211, 238, 0.45);
+  color: var(--pv-cyan);
+}
+
+.hiddenBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: var(--pv-cyan-tint);
+  border: 1px solid var(--pv-cyan-border);
+  color: var(--pv-cyan-soft);
+}
+
+.explorerLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 12px;
+  color: var(--pv-cyan-soft);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.explorerLink:hover {
+  background-color: var(--pv-cyan-tint);
+}
+
+/* Compact phones (390x844 and below) */
+@media (max-width: 400px) {
+  .toggleCard,
+  .card {
+    padding: 12px 14px;
+  }
+
+  .card.stepCard {
+    padding: 4px;
+  }
+
+  .stepItem {
+    column-gap: 10px;
+    padding: 10px 8px;
+  }
+
+  .receiptList {
+    margin: -4px -8px -6px;
+  }
+
+  .amountText {
+    font-size: 28px;
+  }
+}
+
+/* ── "Send privately" switch ─────────────────────────────── */
+
+.switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background-color: var(--token-bg-input, rgba(255, 255, 255, 0.12));
+  border: 1px solid var(--token-border);
+  transition: background-color var(--token-duration-fast, 0.15s)
+    var(--token-ease, ease);
+  cursor: pointer;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--token-white, #fff);
+  transition: transform var(--token-duration-fast, 0.15s)
+    var(--token-ease, ease);
+}
+
+.switchOn {
+  background-color: var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+
+.switchOn::after {
+  transform: translateX(18px);
+}
+
+.switch:disabled {
+  opacity: var(--token-disabled-opacity, 0.5);
+  cursor: default;
+}
