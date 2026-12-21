@@ -5,9 +5,14 @@
  * (0x0eFaE04db86854eEd788A68c3e2c699a5d5F4fC7) and match app.sodalabs.xyz /
  * soda-mpc/wallet-tokens/tokens-config.json.
  *
+ * Everything is gated by `NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED` through `getBubbleNetwork` (the single choke point):
+ * with the flag off it returns `undefined`, so no client is created and no token is treated as Bubble-supported.
+ *
  * This module has no React or app-store dependencies.
  */
 import { type Address, getAddress } from "viem"
+
+import { BUBBLE_PRIVACY_ENABLED } from "./flags"
 
 export const CELO_MAINNET_CHAIN_ID = 42220
 
@@ -117,10 +122,13 @@ const NETWORKS: ReadonlyMap<number, BubbleNetwork> = new Map([
   [CELO_BUBBLE.chainId, CELO_BUBBLE],
 ])
 
+/** The Bubble network for `chainId`; always `undefined` while Bubble privacy is disabled. */
 export const getBubbleNetwork = (
   chainId: number | undefined,
 ): BubbleNetwork | undefined =>
-  chainId === undefined ? undefined : NETWORKS.get(chainId)
+  !BUBBLE_PRIVACY_ENABLED || chainId === undefined
+    ? undefined
+    : NETWORKS.get(chainId)
 
 /** The Bubble token wrapping `underlying` on `chainId` (address match is case-insensitive). */
 export const findBubbleToken = (

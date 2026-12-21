@@ -1,5 +1,13 @@
 import { withSentryConfig } from "@sentry/nextjs"
 
+// Bubble privacy (Soda Labs ERC-7984 confidential tokens). Off unless the flag is exactly "true" and a proxy URL is
+// configured; see .env.example.
+const bubbleProxyUrl =
+  process.env.NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED === "true" &&
+  process.env.BUBBLE_CELO_PROXY_URL
+    ? process.env.BUBBLE_CELO_PROXY_URL.replace(/\/+$/, "")
+    : undefined
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactCompiler: true,
@@ -42,6 +50,10 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA,
     TAMAGUI_TARGET: "web",
+    // The Bubble environment the user's AES key belongs to (the proxy actually used), see src/lib/soda/config.ts.
+    ...(bubbleProxyUrl && {
+      NEXT_PUBLIC_BUBBLE_KEY_ENV: new URL(bubbleProxyUrl).host,
+    }),
   },
   images: {
     minimumCacheTTL: 31536000,
@@ -60,6 +72,17 @@ const nextConfig = {
       },
     ],
   },
+  // The Bubble proxy sends no CORS headers, so the browser reaches it through our own origin. Not registered at all
+  // when Bubble privacy is off.
+  rewrites: async () =>
+    bubbleProxyUrl
+      ? [
+          {
+            source: "/bubble-celo/:path*",
+            destination: `${bubbleProxyUrl}/:path*`,
+          },
+        ]
+      : [],
   redirects: async () => [
     {
       source: "/terms-of-use",

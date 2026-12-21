@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+
+// Exercise the helpers with Bubble privacy enabled (the flag is off in CI); flags.test.ts covers the flag itself.
+vi.mock("./flags", () => ({ BUBBLE_PRIVACY_ENABLED: true }))
 
 import { CELO_BUBBLE, CELO_MAINNET_CHAIN_ID } from "./config"
 import {
