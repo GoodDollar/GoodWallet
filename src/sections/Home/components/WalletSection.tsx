@@ -20,6 +20,9 @@ import { claimUBIStore } from "@/gooddollar/stores/ubiStore"
 import { useRouteTransition } from "@/hooks/useRouteTransition"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
 import { refreshAmounts } from "@/hooks/useTokenBalances/stores/amountsStore"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
+import { sumPortfolioUsd } from "@/lib/soda/portfolio"
+import { refreshSodaBalances } from "@/lib/soda/useSodaBalances"
 import { useSessionContext } from "@/login"
 import { useDefaultLoginMethod } from "@/sections/Login/useDefaultLoginMethod"
 import {
@@ -40,6 +43,7 @@ import {
 
 import { Menu } from "./Menu"
 import { ProfileCard } from "./ProfileCard"
+import { usePortfolioTokens } from "./TokenList/usePortfolioTokens"
 import styles from "./WalletSection.module.css"
 
 // Dashboard buttons that should report a click: widget buttons (keyed by their
@@ -90,11 +94,20 @@ export default function WalletSection({
   )
 
   const { tokens, balances, isValidating } = useTokenBalances()
+  // With Bubble privacy on, the headline sums the very rows the Portfolio list shows (public + decrypted private
+  // balances), so it always matches them; `aggregatedUsdValue` only counts public balances.
+  const { tokenList: portfolioTokens } = usePortfolioTokens()
+  const headlineUsdValue =
+    BUBBLE_PRIVACY_ENABLED && portfolioTokens
+      ? sumPortfolioUsd(portfolioTokens)
+      : balances?.aggregatedUsdValue
   const { sessions, initializeWalletConnect } = useSnapshot(walletConnectState)
 
   const handleForceRefresh = useCallback(() => {
     expireUtxoCache()
     refreshAmounts(tokens, addresses, "all")
+    // The headline includes private balances, so the refresh button refreshes them too.
+    if (BUBBLE_PRIVACY_ENABLED) void refreshSodaBalances()
     activityHistoryStore.refreshHistory(addresses, true)
   }, [tokens, addresses])
 
@@ -253,9 +266,7 @@ export default function WalletSection({
             userName={userName}
             profileImage={profileImage}
             aggregatedUsdValue={
-              config.playwrightTestMode
-                ? "124.68"
-                : balances?.aggregatedUsdValue
+              config.playwrightTestMode ? "124.68" : headlineUsdValue
             }
             isLoadingValue={config.playwrightTestMode ? false : isValidating}
             onRefresh={handleForceRefresh}
