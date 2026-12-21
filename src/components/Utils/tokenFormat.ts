@@ -54,6 +54,26 @@ const formatTokenAmount = (
 
 /**
  * @purpose
+ * Label for a "max" pill that also shows the available amount (formatted like `formatTokenAmount`).
+ * Falls back to the bare label while the amount is unknown.
+ *
+ * @example
+ * formatMaxLabel("MAX", "58.0612") -> "MAX 58.06"
+ * formatMaxLabel("MAX", "10", "G$") -> "MAX 10 G$"
+ * formatMaxLabel("MAX", undefined) -> "MAX"
+ */
+const formatMaxLabel = (
+  label: string,
+  amount: number | string | null | undefined,
+  symbol?: string,
+): string => {
+  if (amount === undefined || amount === null || amount === "") return label
+  if (!Number.isFinite(Number(amount))) return label
+  return `${label} ${formatTokenAmount(amount, symbol)}`
+}
+
+/**
+ * @purpose
  * Formats a single token's price converted to the selected currency.
  *
  * @example
@@ -116,4 +136,4 @@ const formatTokenValue = (
   return formattedNumber.replace(outputCurrency.currency, outputCurrency.symbol)
 }
 
-export { formatTokenAmount, formatTokenPrice, formatTokenValue }
+export { formatMaxLabel, formatTokenAmount, formatTokenPrice, formatTokenValue }
