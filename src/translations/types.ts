@@ -291,6 +291,101 @@ export type FundTranslations = {
   continueButtonText: string
 }
 
+export type BubbleTxErrorTranslations = {
+  insufficientGas: (nativeSymbol: string) => string
+  rejected: string
+  network: string
+  pendingTx: string
+  reverted: string
+  /** The transaction was broadcast but not confirmed in time. */
+  confirmationTimeout: string
+  unknown: string
+}
+
+/** Progress text per Bubble client step (`BubbleStep` in src/lib/soda/client.ts). */
+export type BubbleStepTranslations = {
+  prepareKey: string
+  signOnboarding: string
+  requestKey: string
+  confirmApproval: string
+  confirmShield: string
+  encryptAmount: string
+  sendTransfer: string
+  confirmUnshield: string
+  confirmClaim: string
+  approve: (symbol: string) => string
+  shield: (symbol: string) => string
+  unshield: (symbol: string) => string
+  awaitRelease: (symbol: string) => string
+  claim: (symbol: string) => string
+}
+
+/** Private balances (Bubble by Soda Labs), shown only while `NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED` is on. */
+export type BubbleTranslations = {
+  locked: string
+  unlock: string
+  unlockShort: string
+  unlockFailed: string
+  /** Label while unlocking (one signature + key setup) runs. */
+  unlocking: string
+  /** Why unlocking failed, one sentence per `UnlockErrorKind` (src/lib/soda/unlock.ts). */
+  unlockErrors: {
+    signerUnavailable: string
+    rejected: string
+    network: string
+    proxy: string
+    timeout: string
+    notOnboarded: string
+    unknown: string
+  }
+  shield: string
+  unshield: string
+  shieldTitle: (symbol: string) => string
+  unshieldTitle: (symbol: string) => string
+  shieldDescription: string
+  unshieldDescription: string
+  max: string
+  cancel: string
+  success: (action: string, amount: string) => string
+  failure: (action: string) => string
+  unshieldPending: string
+  exceedsPublicBalance: string
+  exceedsPrivateBalance: string
+  poweredBy: string
+  /** Under a token's total balance: how much of it is private (e.g. "incl. 50 G$ private"). */
+  includesPrivate: (amount: string) => string
+  shieldUnshield: string
+  pendingClaims: (count: number) => string
+  claim: string
+  claimSuccess: (symbol: string) => string
+  claimNotReady: string
+  unshieldParked: string
+  /** "Manage private balance" entry point (opens the Shield / Unshield drawer). */
+  manage: string
+  /** Under "Manage private balance" while the wallet signer is not ready (button disabled). */
+  manageUnavailable: string
+  /** Accessible label of the token picker in the Shield / Unshield drawer. */
+  manageTokenLabel: string
+  /** Portfolio "Manage private balance" card, second line while the private balance is locked. */
+  manageHintLocked: string
+  /** Portfolio "Manage private balance" card, second line once unlocked. */
+  manageHintUnlocked: string
+  /** Activity tab label of a Shield operation (public -> private balance). */
+  activityShielded: string
+  /** Activity tab label of an Unshield operation (private -> public balance). */
+  activityUnshielded: string
+  /** Activity tab label of a private send. */
+  activitySentPrivately: string
+  /** Activity badge on private entries. */
+  privateBadge: string
+  /** Tooltip of the Activity "Private" badge. */
+  privateBadgeTitle: string
+  /** Activity amount of a private entry whose amount is not kept on this device. */
+  amountHidden: string
+  txErrors: BubbleTxErrorTranslations
+  steps: BubbleStepTranslations
+}
+
 export type TypedTranslations = {
   fund: FundTranslations
   privacy: PrivacyTranslations
@@ -308,4 +403,5 @@ export type TypedTranslations = {
   qrReader: QrReaderTranslations
   walletConnect: WalletConnectTranslations
   onboarding: OnboardingTranslations
+  bubble: BubbleTranslations
 }
