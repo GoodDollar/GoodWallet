@@ -1,4 +1,4 @@
-/* Private balance UI: unlock action, shield/unshield drawer, manage card and the Home token-row badge. */
+/* Private balance UI: unlock action, shield/unshield drawer, manage card, Home token-row badge and share / verify. */
 
 /* ── Shared actions ──────────────────────────────────────── */
 
@@ -428,4 +428,417 @@
   font-size: 12px;
   color: var(--text-secondary);
   white-space: nowrap;
+}
+
+/* ── Share / verify a private transfer (BubbleShareDrawer) ── */
+
+/* Tab labels never clip: long translations wrap inside the pill instead. */
+.tabLabel {
+  min-width: 0;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.textField {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: 1px solid var(--token-border);
+  background-color: var(--token-bg-input, rgba(255, 255, 255, 0.04));
+  transition: border-color var(--token-duration-fast, 0.15s)
+    var(--token-ease, ease);
+}
+
+.textField:focus-within {
+  border-color: rgba(34, 211, 238, 0.6);
+}
+
+.textInput {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: var(--text-main);
+  font-size: 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-overflow: ellipsis;
+}
+
+.textInput::placeholder {
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.45));
+  font-family: inherit;
+  opacity: 1;
+}
+
+.textInput:disabled {
+  opacity: var(--token-disabled-opacity, 0.6);
+}
+
+.formError {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--pv-red, #fca5a5);
+}
+
+.recentList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.recentItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px 8px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.03);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--token-duration-fast, 0.15s)
+      var(--token-ease, ease),
+    border-color var(--token-duration-fast, 0.15s) var(--token-ease, ease);
+}
+
+.recentItem:hover:not(:disabled) {
+  border-color: rgba(34, 211, 238, 0.4);
+}
+
+.recentItem:focus-visible,
+.chipButton:focus-visible,
+.explorerButton:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+}
+
+.recentItem:disabled {
+  opacity: var(--token-disabled-opacity, 0.5);
+  cursor: default;
+}
+
+.recentItemActive {
+  border-color: rgba(34, 211, 238, 0.6);
+  background-color: rgba(34, 211, 238, 0.08);
+}
+
+.recentIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background-color: rgba(34, 211, 238, 0.12);
+  color: #67e8f9;
+}
+
+.recentText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.recentAmount {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recentMeta {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recentCheck {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: #67e8f9;
+}
+
+.resultCard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(34, 211, 238, 0.3);
+  background: linear-gradient(
+    150deg,
+    rgba(34, 211, 238, 0.08),
+    rgba(26, 133, 255, 0.03)
+  );
+}
+
+.resultCardOk {
+  border-color: rgba(45, 212, 191, 0.45);
+  background: linear-gradient(
+    150deg,
+    rgba(45, 212, 191, 0.12),
+    rgba(34, 211, 238, 0.03)
+  );
+}
+
+.resultCardWarn {
+  border-color: rgba(251, 191, 36, 0.4);
+  background: linear-gradient(
+    150deg,
+    rgba(251, 191, 36, 0.09),
+    rgba(251, 191, 36, 0.02)
+  );
+}
+
+.resultHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.resultHeaderText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.resultIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background-color: rgba(45, 212, 191, 0.14);
+  color: #5eead4;
+}
+
+.warnIcon {
+  background-color: rgba(251, 191, 36, 0.14);
+  color: #fcd34d;
+}
+
+.verifiedBadge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  background-color: rgba(45, 212, 191, 0.12);
+  color: #5eead4;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.receiptAmount {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bigAmount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.bigAmountSymbol {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.detailList {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.detailRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+}
+
+.detailRow:last-child {
+  border-bottom: 0;
+}
+
+.detailRow dt {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.detailRow dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-main);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.inlineActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 20px;
+}
+
+.explorerButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: #67e8f9;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.explorerButton:hover {
+  background-color: rgba(34, 211, 238, 0.1);
+}
+
+.sharedList {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 0;
+  padding: 0 12px;
+  list-style: none;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.02);
+}
+
+.sharedItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.sharedItem:last-child {
+  border-bottom: 0;
+}
+
+.chipButton {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  background-color: rgba(34, 211, 238, 0.06);
+  color: #67e8f9;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.chipButton:hover {
+  background-color: rgba(34, 211, 238, 0.14);
+}
+
+/* Secondary full-width action ("Share private transaction" in Activity details). */
+.secondaryAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(34, 211, 238, 0.4);
+  background-color: rgba(34, 211, 238, 0.08);
+  color: #67e8f9;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.secondaryAction:hover {
+  background-color: rgba(34, 211, 238, 0.14);
+}
+
+.secondaryAction:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+}
+
+@media (max-width: 400px) {
+  .resultCard {
+    padding: 14px 12px;
+  }
+
+  .bigAmount {
+    font-size: 26px;
+  }
+
+  .tab {
+    padding: 8px;
+    font-size: 13px;
+  }
 }

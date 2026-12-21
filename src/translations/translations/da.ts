@@ -243,6 +243,71 @@ const da: TypedTranslations = {
       awaitRelease: (symbol) => `Frigiver dine ${symbol}`,
       claim: (symbol) => `Henter dine ${symbol}`,
     },
+    share: {
+      openShare: "Del / Bekræft",
+      title: "Deling af private transaktioner",
+      tabsLabel: "Del eller bekræft en privat transaktion",
+      tabShare: "Del adgang",
+      tabVerify: "Bekræft delt",
+      recentLabel: "Seneste private overførsler",
+      txHashLabel: "Transaktions-hash (0x...)",
+      viewerLabel: "Modtagerens wallet-adresse (0x...)",
+      shareExplanation:
+        "Giver denne wallet on-chain tilladelse til at dekryptere beløbet i denne transaktion. Kun denne transaktion deles.",
+      grant: "Giv læseadgang",
+      grantedTitle: "Læseadgang givet",
+      alreadyPermittedTitle: "Adgang allerede givet",
+      grantedDescription:
+        "Denne wallet kan nu bekræfte og dekryptere beløbet i denne transaktion.",
+      alreadyPermittedDescription:
+        "Denne wallet kunne allerede dekryptere transaktionen. Der krævedes ingen ny tilladelse.",
+      viewer: "Modtager",
+      transaction: "Transaktion",
+      copyLink: "Kopiér bekræftelseslink",
+      copied: "Kopieret!",
+      viewPermitTx: "Se tilladelses-tx",
+      shareAnother: "Del en anden",
+      sharedByYou: "Delt af dig",
+      copyLinkShort: "Kopiér link",
+      verifyTxHashLabel: "Delt transaktions-hash (0x...)",
+      verify: "Bekræft og dekryptér",
+      verifyExplanation:
+        "Tjekker on-chain, at din wallet må læse transaktionen, og dekrypterer derefter beløbet med din egen private nøgle.",
+      permittedLockedTitle: "Din wallet har tilladelse",
+      permittedLockedDescription:
+        "Lås din private saldo op for at dekryptere beløbet i denne transaktion.",
+      unlockToDecrypt: "Lås op for at dekryptere beløbet",
+      verifiedBadge: "On-chain tilladelse bekræftet",
+      amount: "Beløb",
+      from: "Fra",
+      to: "Til",
+      network: "Netværk",
+      timestamp: "Tidspunkt",
+      viewOnExplorer: "Se i explorer",
+      notPermittedTitle: "Ikke tilladt for din wallet",
+      notPermittedDescription:
+        "Bed afsenderen om at give læseadgang til din wallet-adresse.",
+      yourWallet: "Din wallet",
+      copyMyAddress: "Kopiér min adresse",
+      shareProof: "Del betalingsbevis",
+      sharePrivateTx: "Del privat transaktion",
+      signInRequired:
+        "Log ind for at dele eller bekræfte private transaktioner.",
+      grantFailed: "Kunne ikke give adgang",
+      verifyFailed: "Kunne ikke bekræfte",
+      errors: {
+        invalidHash:
+          "Indtast en gyldig transaktions-hash (0x efterfulgt af 64 tegn).",
+        invalidViewer:
+          "Indtast en gyldig wallet-adresse (0x efterfulgt af 40 tegn).",
+        selfViewer: "Det er din egen wallet. Indtast modtagerens adresse.",
+        txNotFound: "Transaktionen blev ikke fundet på Celo.",
+        notConfidentialTransfer:
+          "Transaktionen er ikke en privat overførsel, så der er intet at dele.",
+        notAllowedToShare:
+          "Kun afsenderen eller modtageren af overførslen kan dele den.",
+      },
+    },
     privateSend: {
       // Trin 1: Send-formular
       publicLabel: "Offentlig",

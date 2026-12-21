@@ -1,8 +1,10 @@
 "use client"
 
+import { useState } from "react"
 import { Button, Icon, Text } from "ui"
 import { formatUnits } from "viem"
 
+import { BubbleShareDrawer } from "@/components/Bubble/BubbleShareDrawer"
 import {
   formatTokenAmount,
   formatTokenPrice,
@@ -31,6 +33,8 @@ export const PrivateSendReceipt = () => {
   const selectedCurrency = useSelectedCurrency()
   const gotoHome = useRouteTransition(`/${locale}`)
   const summary = flow.summary
+  const [shareOpen, setShareOpen] = useState(false)
+  const sentHash = flow.hashes.confidentialTransfer
 
   if (!summary) return null
 
@@ -132,6 +136,16 @@ export const PrivateSendReceipt = () => {
       </div>
 
       <div className={styles.actions}>
+        {sentHash && (
+          <button
+            type="button"
+            className={styles.shareProofButton}
+            onClick={() => setShareOpen(true)}
+          >
+            <Icon name="BsBoxArrowUp" size="small" />
+            {translations.bubble.share.shareProof}
+          </button>
+        )}
         {flow.explorerUrl && (
           <a
             className={styles.explorerLink}
@@ -145,6 +159,15 @@ export const PrivateSendReceipt = () => {
         )}
         <Button variant="solid" full text={t.done} onClick={onDone} />
       </div>
+
+      {sentHash && (
+        <BubbleShareDrawer
+          isOpen={shareOpen}
+          onClose={() => setShareOpen(false)}
+          initialTab="share"
+          initialTxHash={sentHash}
+        />
+      )}
     </div>
   )
 }

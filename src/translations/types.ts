@@ -403,6 +403,66 @@ export type BubbleTranslations = {
   txErrors: BubbleTxErrorTranslations
   steps: BubbleStepTranslations
   privateSend: PrivateSendTranslations
+  share: BubbleShareTranslations
+}
+
+/** Direct on-chain sharing of one private transfer (GCACL permit) and verifying a shared one. */
+export type BubbleShareTranslations = {
+  /** Activity top bar button that opens the share drawer. */
+  openShare: string
+  title: string
+  tabsLabel: string
+  tabShare: string
+  tabVerify: string
+  recentLabel: string
+  txHashLabel: string
+  viewerLabel: string
+  shareExplanation: string
+  grant: string
+  grantedTitle: string
+  alreadyPermittedTitle: string
+  grantedDescription: string
+  alreadyPermittedDescription: string
+  viewer: string
+  transaction: string
+  copyLink: string
+  copied: string
+  viewPermitTx: string
+  shareAnother: string
+  sharedByYou: string
+  copyLinkShort: string
+  verifyTxHashLabel: string
+  verify: string
+  verifyExplanation: string
+  permittedLockedTitle: string
+  permittedLockedDescription: string
+  unlockToDecrypt: string
+  verifiedBadge: string
+  amount: string
+  from: string
+  to: string
+  network: string
+  timestamp: string
+  viewOnExplorer: string
+  notPermittedTitle: string
+  notPermittedDescription: string
+  yourWallet: string
+  copyMyAddress: string
+  /** Private Send receipt action. */
+  shareProof: string
+  /** Activity detail drawer action on a private transfer. */
+  sharePrivateTx: string
+  signInRequired: string
+  grantFailed: string
+  verifyFailed: string
+  errors: {
+    invalidHash: string
+    invalidViewer: string
+    selfViewer: string
+    txNotFound: string
+    notConfidentialTransfer: string
+    notAllowedToShare: string
+  }
 }
 
 /** Private Send flow: Send form cues, Review, live progress and Receipt. */

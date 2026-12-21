@@ -1,10 +1,11 @@
 import type React from "react"
 import useSWRImmutable from "swr/immutable"
-import { Button } from "ui"
+import { Button, Icon } from "ui"
 
 import { formatUnits } from "ethers-utils"
 import { AVAILABLE_CHAINS, toExplorerUrl } from "@/chain/chains"
 import { getChainProvider } from "@/chain/provider/provider"
+import bubbleStyles from "@/components/Bubble/Bubble.module.css"
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
 import { truncateString } from "@/components/Utils/format"
 import {
@@ -43,7 +44,12 @@ export async function getTransactionGasPrice([txHash, chainId]: [
     : null
 }
 
-export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
+type SliderItemProps = ActivityHistoryItem & {
+  /** Shown on private transfers: opens the share drawer for this transaction. */
+  onShare?: () => void
+}
+
+export const SliderItem: React.FC<SliderItemProps> = (sliderItem) => {
   const bubbleTranslations = useTranslation().translations.bubble
   const { data: ens } = useSWRImmutable(
     sliderItem.to && [sliderItem.to, "sliderItemEns"],
@@ -155,6 +161,16 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
           />
         </div>
       </SliderRow>
+      {BUBBLE_PRIVACY_ENABLED && sliderItem.onShare && (
+        <button
+          type="button"
+          className={bubbleStyles.secondaryAction}
+          onClick={sliderItem.onShare}
+        >
+          <Icon name="BsBoxArrowUp" />
+          {bubbleTranslations.share.sharePrivateTx}
+        </button>
+      )}
     </>
   )
 }
