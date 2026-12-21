@@ -41,6 +41,8 @@ describe("onboard", () => {
     expect(url).toBe("/bubble-celo/onboard")
     expect(init.method).toBe("POST")
     expect(init.headers).toEqual({ "Content-Type": "application/json" })
+    expect(init.credentials).toBe("omit")
+    expect(init.referrerPolicy).toBe("no-referrer")
     const body = bodyOf(fetchMock)
     expect(body).toEqual({
       rsa_public_key: bytesToBase64(spki),
@@ -112,6 +114,9 @@ describe("encryptToUser", () => {
 
     expect(result).toEqual(output)
     expect(fetchMock.mock.calls[0][0]).toBe("https://p.example/encrypt-to-user")
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(init.credentials).toBe("omit")
+    expect(init.referrerPolicy).toBe("no-referrer")
     const body = bodyOf(fetchMock)
     expect(body).toEqual({
       handle: bytesToBase64(bigIntToBytes(handle, 32)),

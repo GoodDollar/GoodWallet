@@ -1,6 +1,7 @@
 /**
  * next.config.mjs registers the same-origin Bubble proxy rewrite (and exposes the key environment) only when Bubble
- * privacy is enabled and BUBBLE_CELO_PROXY_URL is configured. It reads the env at load, so each case re-imports it.
+ * privacy is enabled and BUBBLE_CELO_PROXY_URL is configured (https only in production). It reads the env at load, so
+ * each case re-imports it and pins NODE_ENV with vi.stubEnv.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -21,6 +22,7 @@ const loadNextConfig = async (
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.resetModules()
 })
@@ -43,21 +45,80 @@ describe("next.config.mjs Bubble proxy rewrite", () => {
     },
     { NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED: "true", BUBBLE_CELO_PROXY_URL: "" },
   ])("registers nothing for %o", async (env) => {
-    const config = await loadNextConfig(env)
+    const config = await loadNextConfig({ NODE_ENV: "production", ...env })
     await expect(config.rewrites?.()).resolves.toEqual([])
     expect(config.env).not.toHaveProperty("NEXT_PUBLIC_BUBBLE_KEY_ENV")
   })
 
-  it("rewrites /bubble-celo to the configured proxy and exposes its host as the key environment", async () => {
+  it("rewrites only /bubble-celo/onboard and /bubble-celo/encrypt-to-user and exposes the proxy host as the key environment", async () => {
     const config = await loadNextConfig({
+      NODE_ENV: "production",
       NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED: "true",
       BUBBLE_CELO_PROXY_URL: `${PROXY}//`,
     })
     await expect(config.rewrites?.()).resolves.toEqual([
-      { source: "/bubble-celo/:path*", destination: `${PROXY}/:path*` },
+      { source: "/bubble-celo/onboard", destination: `${PROXY}/onboard` },
+      {
+        source: "/bubble-celo/encrypt-to-user",
+        destination: `${PROXY}/encrypt-to-user`,
+      },
     ])
     expect(config.env?.NEXT_PUBLIC_BUBBLE_KEY_ENV).toBe(
       "proxy.bubble.sodalabs.xyz",
     )
+  })
+
+  it.each([
+    {
+      name: "an http proxy URL in production",
+      NODE_ENV: "production",
+      BUBBLE_CELO_PROXY_URL: "http://proxy.bubble.sodalabs.xyz",
+    },
+    {
+      name: "a non-http(s) proxy URL",
+      NODE_ENV: "development",
+      BUBBLE_CELO_PROXY_URL: "ftp://proxy.bubble.sodalabs.xyz",
+    },
+    {
+      name: "an invalid proxy URL in production",
+      NODE_ENV: "production",
+      BUBBLE_CELO_PROXY_URL: "not a url",
+    },
+    {
+      name: "an invalid proxy URL in development",
+      NODE_ENV: "development",
+      BUBBLE_CELO_PROXY_URL: "not a url",
+    },
+  ])("registers nothing for $name", async ({ name: _, ...env }) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const config = await loadNextConfig({
+      ...env,
+      NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED: "true",
+    })
+    await expect(config.rewrites?.()).resolves.toEqual([])
+    expect(config.env).not.toHaveProperty("NEXT_PUBLIC_BUBBLE_KEY_ENV")
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0][0])).not.toContain(
+      env.BUBBLE_CELO_PROXY_URL,
+    )
+  })
+
+  it("allows an http proxy URL outside production (local dev)", async () => {
+    const config = await loadNextConfig({
+      NODE_ENV: "development",
+      NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED: "true",
+      BUBBLE_CELO_PROXY_URL: "http://localhost:8080/",
+    })
+    await expect(config.rewrites?.()).resolves.toEqual([
+      {
+        source: "/bubble-celo/onboard",
+        destination: "http://localhost:8080/onboard",
+      },
+      {
+        source: "/bubble-celo/encrypt-to-user",
+        destination: "http://localhost:8080/encrypt-to-user",
+      },
+    ])
+    expect(config.env?.NEXT_PUBLIC_BUBBLE_KEY_ENV).toBe("localhost:8080")
   })
 })

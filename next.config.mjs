@@ -1,12 +1,34 @@
 import { withSentryConfig } from "@sentry/nextjs"
 
 // Bubble privacy (Soda Labs ERC-7984 confidential tokens). Off unless the flag is exactly "true" and a proxy URL is
-// configured; see .env.example.
-const bubbleProxyUrl =
-  process.env.NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED === "true" &&
-  process.env.BUBBLE_CELO_PROXY_URL
-    ? process.env.BUBBLE_CELO_PROXY_URL.replace(/\/+$/, "")
-    : undefined
+// configured; see .env.example. The proxy must be https in production (http only for local dev), otherwise onboarding
+// signatures and re-encrypted handles would travel in plaintext; an unusable URL leaves Bubble off instead of failing.
+const resolveBubbleProxyUrl = () => {
+  const raw = process.env.BUBBLE_CELO_PROXY_URL
+  if (process.env.NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED !== "true" || !raw) {
+    return undefined
+  }
+  let protocol
+  try {
+    protocol = new URL(raw).protocol
+  } catch {
+    console.warn(
+      "Bubble privacy disabled: BUBBLE_CELO_PROXY_URL is not a valid URL",
+    )
+    return undefined
+  }
+  const allowed =
+    protocol === "https:" ||
+    (protocol === "http:" && process.env.NODE_ENV !== "production")
+  if (!allowed) {
+    console.warn(
+      `Bubble privacy disabled: BUBBLE_CELO_PROXY_URL must use https (got ${protocol})`,
+    )
+    return undefined
+  }
+  return raw.replace(/\/+$/, "")
+}
+const bubbleProxyUrl = resolveBubbleProxyUrl()
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -72,16 +94,14 @@ const nextConfig = {
       },
     ],
   },
-  // The Bubble proxy sends no CORS headers, so the browser reaches it through our own origin. Not registered at all
-  // when Bubble privacy is off.
+  // The Bubble proxy sends no CORS headers, so the browser reaches it through our own origin. Only the two endpoints
+  // the client calls are forwarded; nothing is registered when Bubble privacy is off.
   rewrites: async () =>
     bubbleProxyUrl
-      ? [
-          {
-            source: "/bubble-celo/:path*",
-            destination: `${bubbleProxyUrl}/:path*`,
-          },
-        ]
+      ? ["onboard", "encrypt-to-user"].map((endpoint) => ({
+          source: `/bubble-celo/${endpoint}`,
+          destination: `${bubbleProxyUrl}/${endpoint}`,
+        }))
       : [],
   redirects: async () => [
     {

@@ -62,6 +62,9 @@ export const createBubbleProxyClient = (
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        // The same-origin rewrite would forward GoodWallet cookies and the Referer to the Soda proxy.
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
         signal: controller.signal,
       })
       if (!response.ok) {
