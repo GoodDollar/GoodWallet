@@ -14,12 +14,20 @@ import { AVAILABLE_CHAINS_IDS, getChainName } from "@/chain/chains"
 import { LoadingSpinner } from "@/components/Snippet/LoadingSpinner"
 import { type Tx, TxDirection } from "@/hooks/useLedger/types"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSessionContext } from "@/login"
+import {
+  PRIVATE_SENT_METHOD,
+  SHIELDED_METHOD,
+  UNSHIELDED_METHOD,
+} from "@/stores/localActivity"
 import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 
 import { ActivityHistoryItem } from "./ActivityHistoryItem"
 import { SliderItem } from "./ActivityHistorySliderItem"
 import { ChainSelectorSliderRow } from "./ChainSelectorSliderRow"
+
+const noop = () => {}
 
 export const ActivityHistory = () => {
   const [selectedChainId, setSelectedChainId] = useState<number | null>(null)
@@ -66,6 +74,23 @@ export const ActivityHistory = () => {
 
   const mapTxListToActivityHistoryItemList = useCallback(
     (txList: Tx[]): ActivityHistoryItem[] => {
+      const activityLabel = (tx: Tx) => {
+        if (BUBBLE_PRIVACY_ENABLED && tx.isPrivate) {
+          if (tx.method === SHIELDED_METHOD) {
+            return translations.bubble.activityShielded
+          }
+          if (tx.method === UNSHIELDED_METHOD) {
+            return translations.bubble.activityUnshielded
+          }
+          if (tx.method === PRIVATE_SENT_METHOD) {
+            return translations.bubble.activitySentPrivately
+          }
+        }
+        return (
+          tx.method ??
+          (tx.txDirection === TxDirection.INCOMING ? "Received" : "Sent")
+        )
+      }
       return txList
         .map((tx) => {
           if (
@@ -98,9 +123,7 @@ export const ActivityHistory = () => {
             tokenAddress: tx.tokenAddress,
             direction: tx.txDirection,
             timeStamp: new Date(tx.timestamp * 1000),
-            label:
-              tx.method ??
-              (tx.txDirection === TxDirection.INCOMING ? "Received" : "Sent"),
+            label: activityLabel(tx),
             name: token?.name ?? "",
             from: tx.from,
             to: tx.to,
@@ -114,10 +137,11 @@ export const ActivityHistory = () => {
             }),
             incoming: tx.txDirection === TxDirection.INCOMING,
             showChainName: selectedChainId === null,
+            isPrivate: BUBBLE_PRIVACY_ENABLED && !!tx.isPrivate,
           }
         })
     },
-    [tokens, prices, selectedChainId],
+    [tokens, prices, selectedChainId, translations],
   )
 
   const normalizedTransactions = useMemo(() => {
@@ -150,7 +174,10 @@ export const ActivityHistory = () => {
           <ActivityHistoryItem
             key={index}
             historyItem={item}
-            onClick={onExpandItem(item)}
+            onClick={
+              // A private entry restored from this device has no amount (never stored): nothing to detail.
+              item.isPrivate && !item.amount ? noop : onExpandItem(item)
+            }
             renderingAllTokens={selectedChainId == null}
           />
         ))}

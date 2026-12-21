@@ -1,5 +1,6 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { Icon } from "ui"
 
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
@@ -16,6 +17,8 @@ type TokenItemViewProps = {
   selectedCurrency: SelectedCurrency
   isSelected?: boolean
   onClick?: () => void
+  /** Rendered under the amount (e.g. how much of a Bubble token's total is private). */
+  extra?: ReactNode
 }
 
 export const TokenItemView = ({
@@ -23,6 +26,7 @@ export const TokenItemView = ({
   selectedCurrency,
   isSelected,
   onClick,
+  extra,
 }: TokenItemViewProps) => {
   const { symbol, name, usdValue, amount, chainId, address } = token
 
@@ -51,6 +55,7 @@ export const TokenItemView = ({
               <h6 translate="no">
                 {usdValue ? formatTokenValue(usdValue, selectedCurrency) : ""}
               </h6>
+              {extra}
             </div>
           </div>
         </div>

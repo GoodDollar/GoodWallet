@@ -1,9 +1,12 @@
 import type { JSX } from "react"
+import { Icon } from "ui"
 
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
 import { truncateString } from "@/components/Utils/format"
 import { formatTokenAmount } from "@/components/Utils/tokenFormat"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import type { TokenInfo } from "@/tokens/types"
+import { useTranslation } from "@/translations"
 
 export type ActivityHistoryItem = {
   chainId: number
@@ -23,6 +26,8 @@ export type ActivityHistoryItem = {
   priceToken?: string
   incoming: boolean
   showChainName: boolean
+  /** A Bubble private transfer or shield operation: the amount is encrypted on-chain. */
+  isPrivate?: boolean
 }
 
 type ActivityHistoryItemProps = {
@@ -50,6 +55,29 @@ function formatTokenValueStr(
   )
 }
 
+/** Activity label of a private entry, with a translated "Private" badge. */
+const PrivateLabel = ({ label }: { label: string }) => {
+  const t = useTranslation().translations.bubble
+  return (
+    <div className="flex items-center gap-1">
+      <h6 className="text-[#999]">{truncateString(label, 10)}</h6>
+      <span
+        className="inline-flex items-center gap-0.5 rounded-full px-1.5 text-[10px] leading-4 font-semibold text-[var(--brand-primary)] border border-[var(--brand-primary)]"
+        title={t.privateBadgeTitle}
+      >
+        <Icon name="BsLockFill" />
+        {t.privateBadge}
+      </span>
+    </div>
+  )
+}
+
+/** In place of the amount of a private entry whose amount this device does not keep. */
+const PrivateAmountHidden = () => {
+  const t = useTranslation().translations.bubble
+  return <h4 className="text-[#999]">{t.amountHidden}</h4>
+}
+
 export const ActivityHistoryItem = ({
   historyItem,
   onClick,
@@ -64,7 +92,9 @@ export const ActivityHistoryItem = ({
     amount,
     incoming,
     tokenAddress,
+    isPrivate,
   } = historyItem
+  const showPrivate = BUBBLE_PRIVACY_ENABLED && !!isPrivate
 
   return (
     <div className="flex justify-between py-2 cursor-pointer" onClick={onClick}>
@@ -78,13 +108,21 @@ export const ActivityHistoryItem = ({
         />
         <div className="flex flex-col">
           <span className="text-base font-semibold">{name}</span>
-          <h6 className="text-[#999]">{truncateString(label, 10)}</h6>
+          {showPrivate ? (
+            <PrivateLabel label={label} />
+          ) : (
+            <h6 className="text-[#999]">{truncateString(label, 10)}</h6>
+          )}
         </div>
       </div>
       {/* right side */}
       <div className="text-right">
         <div className={"flex flex-col items-right"}>
-          <h4>{amount && formatTokenValueStr(amount, symbol, incoming)}</h4>
+          {showPrivate && !amount ? (
+            <PrivateAmountHidden />
+          ) : (
+            <h4>{amount && formatTokenValueStr(amount, symbol, incoming)}</h4>
+          )}
           <h6 className="text-[#999]">{timeStamp.toLocaleString()}</h6>
         </div>
       </div>
