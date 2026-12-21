@@ -6,7 +6,7 @@ import { getChainName } from "@/chain/chains"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
 import { CELO_MAINNET_CHAIN_ID, findBubbleToken } from "@/lib/soda/config"
 import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
-import { applyPrivateTotals } from "@/lib/soda/portfolio"
+import { appendPrivateOnlyRows, applyPrivateTotals } from "@/lib/soda/portfolio"
 import { useSodaBalances } from "@/lib/soda/useSodaBalances"
 import type { TokenIdentifier } from "@/tokens/types"
 
@@ -57,31 +57,30 @@ export const usePortfolioTokens = ({
     })
 
     // Bubble tokens held only privately (0 public) are not in `balances`; list them with a zero public amount.
-    for (const {
-      token: bubbleToken,
-      privateBalance,
-    } of sodaBalances?.values() ?? []) {
-      if (!privateBalance || privateBalance <= 0n) continue
-      if (selectedChainId && bubbleToken.chainId !== selectedChainId) continue
-      const id = {
-        chainId: bubbleToken.chainId,
-        address: bubbleToken.underlying,
-      }
-      if (balances.byChain.getBy(id)) continue
-      const token = tokens.getBy(id)
-      if (!token) continue
-      list.push({
-        ...token,
-        amount: "0",
-        chainName: getChainName(token.chainId),
-      })
-    }
+    const withPrivateOnly = appendPrivateOnlyRows(
+      list,
+      Array.from(sodaBalances?.values() ?? [], ({ token, privateBalance }) => ({
+        chainId: token.chainId,
+        address: token.underlying,
+        privateBalance,
+      })),
+      {
+        selectedChainId,
+        isListed: (id) => !!balances.byChain.getBy(id),
+        toRow: (id): PortfolioToken | undefined => {
+          const token = tokens.getBy(id)
+          return token
+            ? { ...token, amount: "0", chainName: getChainName(token.chainId) }
+            : undefined
+        },
+      },
+    )
 
-    if (useAlt || !sodaBalances) return list
+    if (useAlt || !sodaBalances) return withPrivateOnly
 
     // Home rows show the total (public + private) of Bubble tokens; the badge beneath says how much of it is private.
     return applyPrivateTotals(
-      list,
+      withPrivateOnly,
       (item) => {
         const bubbleToken = findBubbleToken(item.chainId, item.address)
         if (!bubbleToken) return undefined

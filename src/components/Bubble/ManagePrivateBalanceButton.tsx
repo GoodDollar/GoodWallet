@@ -8,12 +8,16 @@ import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import {
   getDefaultManageBubbleToken,
   getManageableBubbleTokens,
+  manageCardAction,
+  manageDrawerInitialMode,
 } from "@/lib/soda/manageTokens"
 import { useIsBubbleOnboarded, useSodaClient } from "@/lib/soda/useSodaBalances"
 import { useTranslation } from "@/translations"
 
 import styles from "./Bubble.module.css"
-import { BubbleShieldDrawer } from "./BubbleShieldDrawer"
+import { BubbleShieldDrawer, type ShieldMode } from "./BubbleShieldDrawer"
+import { BubbleUnlockError } from "./BubbleUnlockButton"
+import { useBubbleUnlock } from "./useBubbleUnlock"
 
 type ManagePrivateBalanceButtonProps = {
   token?: BubbleToken
@@ -24,7 +28,8 @@ type ManagePrivateBalanceButtonProps = {
 
 /**
  * "Manage private balance ›": opens the manual Shield / Unshield drawer. Visible whether or not the private balance
- * is unlocked (the drawer unlocks through `useBubbleUnlock` when it needs to).
+ * is unlocked: while locked the card unlocks directly (`useBubbleUnlock`), and the row opens the drawer on Unshield,
+ * the tab with the unlock action.
  *
  * - With `token`, the drawer manages that token only.
  * - Without it, the drawer opens on G$ on Celo and, when several Bubble tokens are supported, lets the user pick.
@@ -46,13 +51,15 @@ const ManagePrivateBalance = ({
   variant = "row",
 }: ManagePrivateBalanceButtonProps) => {
   const t = useTranslation().translations.bubble
-  const [open, setOpen] = useState(false)
+  /** The tab the open drawer started on; undefined while closed. Fixed at opening so unlocking inside keeps the tab. */
+  const [drawerMode, setDrawerMode] = useState<ShieldMode>()
   const [pickedToken, setPickedToken] = useState(() =>
     getDefaultManageBubbleToken(),
   )
   const token = fixedToken ?? pickedToken
   const client = useSodaClient(token?.chainId)
   const isOnboarded = useIsBubbleOnboarded(client)
+  const { unlock, isUnlocking, error } = useBubbleUnlock(token)
   const hintId = useId()
 
   if (!token) return null
@@ -60,19 +67,25 @@ const ManagePrivateBalance = ({
   const notReady = !client
   const isCard = variant === "card"
   const variantClass = isCard ? styles.manageCard : styles.manageRow
+  const action = manageCardAction(isOnboarded, variant)
 
   return (
     <div className={styles.manageWrap}>
       <button
         type="button"
         className={`${styles.manageButton} ${variantClass}`}
-        disabled={notReady}
-        aria-haspopup="dialog"
+        disabled={notReady || isUnlocking}
+        aria-busy={isUnlocking}
+        aria-haspopup={action === "drawer" ? "dialog" : undefined}
         aria-describedby={notReady ? hintId : undefined}
         onClick={() => {
+          if (action === "unlock") {
+            void unlock()
+            return
+          }
           // Every opening starts on the default (G$) rather than the last token picked.
           if (!fixedToken) setPickedToken(getDefaultManageBubbleToken())
-          setOpen(true)
+          setDrawerMode(manageDrawerInitialMode(isOnboarded))
         }}
       >
         {isCard ? (
@@ -88,8 +101,12 @@ const ManagePrivateBalance = ({
             </span>
             {!isOnboarded && !notReady && (
               <span className={styles.manageStatus}>
-                <Icon name="BsLockFill" size="small" />
-                {t.locked}
+                <Icon
+                  name={isUnlocking ? "BsArrowRepeat" : "BsLockFill"}
+                  size="small"
+                  spin={isUnlocking}
+                />
+                {isUnlocking ? t.unlocking : t.locked}
               </span>
             )}
           </>
@@ -110,13 +127,14 @@ const ManagePrivateBalance = ({
           {t.manageUnavailable}
         </span>
       )}
+      {!isOnboarded && <BubbleUnlockError error={error} />}
 
       <BubbleShieldDrawer
-        open={open}
-        onClose={() => setOpen(false)}
+        open={drawerMode !== undefined}
+        onClose={() => setDrawerMode(undefined)}
         token={token}
         symbol={fixedToken ? symbol : undefined}
-        initialMode="shield"
+        initialMode={drawerMode ?? "shield"}
         tokenOptions={fixedToken ? undefined : getManageableBubbleTokens()}
         onTokenChange={fixedToken ? undefined : setPickedToken}
       />
