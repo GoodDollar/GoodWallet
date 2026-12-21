@@ -58,3 +58,41 @@ const usdOf = (row: { usdValue?: number | string }) => {
 export const sumPortfolioUsd = (
   rows: readonly { usdValue?: number | string }[],
 ): string => String(rows.reduce((total, row) => total + usdOf(row), 0))
+
+export type PrivateOnlyCandidate = {
+  chainId: number
+  /** Underlying (public ERC-20) token address. */
+  address: string
+  /** Decrypted private balance; null / undefined while locked or decrypting. */
+  privateBalance: bigint | null | undefined
+}
+
+/**
+ * Appends a zero-public-amount row for each Bubble token held only privately: a known positive private balance, on
+ * `selectedChainId` (when set), not already listed (`isListed`), and known to the token list (`toRow`). Locked
+ * (unknown) or zero private balances add nothing. `applyPrivateTotals` then folds the private balance into the row.
+ */
+export const appendPrivateOnlyRows = <T>(
+  rows: readonly T[],
+  candidates: Iterable<PrivateOnlyCandidate>,
+  {
+    selectedChainId,
+    isListed,
+    toRow,
+  }: {
+    selectedChainId?: number
+    isListed: (id: { chainId: number; address: string }) => boolean
+    toRow: (id: { chainId: number; address: string }) => T | undefined
+  },
+): T[] => {
+  const list = [...rows]
+  for (const { chainId, address, privateBalance } of candidates) {
+    if (!privateBalance || privateBalance <= 0n) continue
+    if (selectedChainId && chainId !== selectedChainId) continue
+    const id = { chainId, address }
+    if (isListed(id)) continue
+    const row = toRow(id)
+    if (row) list.push(row)
+  }
+  return list
+}
