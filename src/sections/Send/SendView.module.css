@@ -21,6 +21,21 @@
   width: fit-content;
 }
 
+/* Bubble privacy on: the MAX pill carries the amount, so a long token name gives way to it on narrow screens. */
+.sendAmountTokenSelectorShrinkable {
+  min-width: 0;
+}
+
+.sendAmountTokenInfoShrinkable {
+  min-width: 0;
+
+  & > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .sendAmountInputWrapper {
   display: flex;
   justify-content: center;

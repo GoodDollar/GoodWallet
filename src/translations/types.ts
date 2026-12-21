@@ -1,4 +1,5 @@
 import type { ISigner } from "@/login"
+import type { PrivateSendStepCopy } from "@/sections/Send/utils/privateSendUx"
 
 export type LoginTranslations = {
   signinText: string
@@ -349,6 +350,8 @@ export type BubbleTranslations = {
   success: (action: string, amount: string) => string
   failure: (action: string) => string
   unshieldPending: string
+  /** Send form: a private send exceeds public + private balance (auto-shield covers the rest). */
+  insufficientBalance: string
   exceedsPublicBalance: string
   exceedsPrivateBalance: string
   poweredBy: string
@@ -399,6 +402,80 @@ export type BubbleTranslations = {
   amountHidden: string
   txErrors: BubbleTxErrorTranslations
   steps: BubbleStepTranslations
+  privateSend: PrivateSendTranslations
+}
+
+/** Private Send flow: Send form cues, Review, live progress and Receipt. */
+export type PrivateSendTranslations = PrivateSendStepCopy & {
+  // Step 1: Send form
+  publicLabel: string
+  privateLabel: string
+  unlock: string
+  readyOneStep: string
+  shortTwoSteps: string
+  insufficient: string
+  lockedCue: string
+  toggleTitle: string
+  on: string
+  off: string
+  toggleSubtitle: string
+  infoButtonLabel: string
+  infoToday: string
+  infoFuture: string
+  lowGasTitle: (nativeSymbol: string) => string
+  lowGasSubtitle: (fee: string, nativeSymbol: string) => string
+  topUp: string
+  /** "Add CELO on the Celo network" */
+  topUpTitle: (nativeSymbol: string, networkName: string) => string
+  topUpExplanation: (
+    nativeSymbol: string,
+    networkName: string,
+    fee: string,
+  ) => string
+  topUpAddressNote: (networkName: string) => string
+  topUpAddressLabel: (networkName: string) => string
+  topUpScan: (nativeSymbol: string, networkName: string) => string
+  copyAddress: string
+  // Step 2: Review
+  reviewTitle: string
+  privacyOn: string
+  detailsHidden: string
+  stepsBadge: (count: number) => string
+  oneStepNote: string
+  approvalNote: (symbol: string) => string
+  from: string
+  network: string
+  networkFee: string
+  confirm: string
+  back: string
+  // Step 3: Progress
+  progressTitle: string
+  stepOf: (current: number, total: number) => string
+  action: string
+  amount: string
+  to: string
+  yourPrivateBalance: string
+  fundsStay: string
+  statusPreparing: string
+  statusSigning: string
+  statusConfirming: string
+  /** The transfer is confirmed; its encrypted amount is being read back. */
+  statusVerifying: string
+  statusDone: string
+  statusUpNext: string
+  /** Short right-side badge of the running step. */
+  statusInProgress: string
+  /** Short right-side badge of a failed step. */
+  statusFailed: string
+  failedTitle: string
+  retry: string
+  // Step 4: Receipt
+  sentPrivately: string
+  whatHappened: string
+  /** Receipt row: what the confirmed transactions actually paid. */
+  networkFeePaid: string
+  done: string
+  viewOnExplorer: string
 }
 
 export type TypedTranslations = {

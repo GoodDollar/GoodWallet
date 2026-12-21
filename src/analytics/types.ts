@@ -138,6 +138,14 @@ export type AnalyticsEvent =
       tokenAddress: string
     }
   | {
+      /** A private (Bubble) send: never carries an amount, which is encrypted on-chain. */
+      type: AnalyticsEventTypes.SendSucceeded | AnalyticsEventTypes.SendFailed
+      chainId: number
+      symbol: string
+      tokenAddress: string
+      isPrivate: true
+    }
+  | {
       type: AnalyticsEventTypes.ReceiveQRCodeScanned
       data: string
     }
