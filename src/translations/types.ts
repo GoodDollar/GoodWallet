@@ -50,6 +50,7 @@ export type HomeTranslations = {
   swap: string
   claim: string
   walletConnect: string
+  inviteRewards: string
   deposit: string
   crypto: string
   news: string

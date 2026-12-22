@@ -300,10 +300,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@babel/runtime@npm:^7.18.6, @babel/runtime@npm:^7.24.7, @babel/runtime@npm:^7.25.0":
+"@babel/runtime@npm:^7.18.6, @babel/runtime@npm:^7.25.0":
   version: 7.29.7
   resolution: "@babel/runtime@npm:7.29.7"
   checksum: 10c0/ca11572f7146b21e0bde6a9ed4bb6a89eafbee5f0944c7eb54d0d8a2dac962c33638a1d611e14faa71dfbb92b4b5f9236232208568a6b7d5c6f3f39ddb91771e
+  languageName: node
+  linkType: hard
+
+"@babel/runtime@npm:^7.29.14":
+  version: 7.29.14
+  resolution: "@babel/runtime@npm:7.29.14"
+  checksum: 10c0/dd809ac74c2154a549c9a9fbe73a3da84927c987d1291a1f1618f9263fa372a0de0d575c2616b3b420586a9974114c81ee47953c5d25074da66b58bf9d33d870
   languageName: node
   linkType: hard
 
@@ -833,6 +840,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@fastify/deepmerge@npm:^3.2.4":
+  version: 3.2.4
+  resolution: "@fastify/deepmerge@npm:3.2.4"
+  checksum: 10c0/3c6187e910c220de902ec09de7b51894e439a49431b4a8cdbabce07342f93411de8b12530365fc8fc4dd430e1a614b5d6bbd296854c4efeeed2352d37aad8763
+  languageName: node
+  linkType: hard
+
 "@floating-ui/core@npm:^1.8.0":
   version: 1.8.0
   resolution: "@floating-ui/core@npm:1.8.0"
@@ -904,6 +918,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@goodsdks/bridging-sdk@npm:1.0.6":
+  version: 1.0.6
+  resolution: "@goodsdks/bridging-sdk@npm:1.0.6"
+  peerDependencies:
+    viem: "*"
+  checksum: 10c0/c38658cbd7f8510a3046db2b174137fd031ffddce3a10f9a3f436130da719a518fcab90f2e19d9158e92f10e181f069532aa88321d08e99e226ec4b19fa93296
+  languageName: node
+  linkType: hard
+
 "@goodsdks/citizen-sdk@npm:1.2.7":
   version: 1.2.7
   resolution: "@goodsdks/citizen-sdk@npm:1.2.7"
@@ -917,88 +940,114 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@goodsdks/good-reserve@npm:^0.1.3":
-  version: 0.1.3
-  resolution: "@goodsdks/good-reserve@npm:0.1.3"
+"@goodsdks/citizen-sdk@npm:1.2.8":
+  version: 1.2.8
+  resolution: "@goodsdks/citizen-sdk@npm:1.2.8"
+  dependencies:
+    lz-string: "npm:^1.5.0"
+    tsup: "npm:^8.4.0"
+  peerDependencies:
+    viem: "*"
+    wagmi: "*"
+  checksum: 10c0/a3a29819ec3cbd791dd0857eacb3cb261bb8dfdf592416a488c692b7808490ef301013f7be702740c473227ba52804b5715d9d68c6798749fe64537f1565ccd9
+  languageName: node
+  linkType: hard
+
+"@goodsdks/good-reserve@npm:^0.1.5":
+  version: 0.1.5
+  resolution: "@goodsdks/good-reserve@npm:0.1.5"
   dependencies:
     tsup: "npm:^8.3.5"
   peerDependencies:
     viem: "*"
-  checksum: 10c0/14502652df79f0a7fe51f520f4f2ec102fd3bcdf3b922d41daf6702c45c901d2a40e62baec92465453a12f6915d0b9aba33bb210b769f674cbe425458c01befc
+  checksum: 10c0/c53d54c20ffff23f8d3bba586dcea044676031f7ebe2c488cb4041c765e1b849adb775ea12e34949779897fce155848e3b4d0521a920f292087dc985a8df8638
   languageName: node
   linkType: hard
 
-"@goodwidget/ai-credits-widget@npm:0.1.11":
-  version: 0.1.11
-  resolution: "@goodwidget/ai-credits-widget@npm:0.1.11"
+"@goodsdks/streaming-sdk@npm:1.1.0":
+  version: 1.1.0
+  resolution: "@goodsdks/streaming-sdk@npm:1.1.0"
+  dependencies:
+    "@sfpro/sdk": "npm:^0.1.0"
+    graphql: "npm:^16.9.0"
+    graphql-request: "npm:^7.1.2"
+  peerDependencies:
+    viem: "*"
+  checksum: 10c0/ed7236e787a47474308d0950342c67c9cfdc9d68bc7aa01464e7bd0bbc08ee97c6f880a2e7e9355dd09d2824885eef0a7e3868f5b7607c7aa6773b0fc8658538
+  languageName: node
+  linkType: hard
+
+"@goodwidget/ai-credits-widget@npm:0.1.19":
+  version: 0.1.19
+  resolution: "@goodwidget/ai-credits-widget@npm:0.1.19"
   dependencies:
     "@goodsdks/citizen-sdk": "npm:1.2.7"
-    "@goodwidget/core": "npm:0.1.5"
-    "@goodwidget/embed": "npm:0.1.4"
-    "@goodwidget/ui": "npm:0.1.6"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/df0c01c82266156c8a8be162029183cbd1456c8117767115d079a934dfab4eeb0f0022d8e31141d0e436b2c24a9d4648b17748e068b27665bf0988ad86895ef9
+  checksum: 10c0/ce62bb0c008dd5831191f50107f270fdf7712a297d499047699f5581b899cbe06cf2f5f9a3beb07d34ae2119c2e73f8ca77ecf753f8d149c5f1d346b58953d9a
   languageName: node
   linkType: hard
 
-"@goodwidget/citizen-claim-widget@npm:0.2.1":
-  version: 0.2.1
-  resolution: "@goodwidget/citizen-claim-widget@npm:0.2.1"
+"@goodwidget/bridging-widget@npm:0.1.2":
+  version: 0.1.2
+  resolution: "@goodwidget/bridging-widget@npm:0.1.2"
   dependencies:
-    "@goodsdks/citizen-sdk": "npm:1.2.7"
-    "@goodwidget/core": "npm:0.1.4"
-    "@goodwidget/embed": "npm:0.1.4"
-    "@goodwidget/ui": "npm:0.1.4"
+    "@goodsdks/bridging-sdk": "npm:1.0.6"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/043860e3ff39069d3f07b0c311b493053ec2e0ce039fe454545b123237ae0bf33fe2d5cbf7d125908154e0ada52c21c26ded2d0527915dc4229e5605ce5e7146
+  checksum: 10c0/b15757806e0fa266fb89d29dcfd487909d065535ce1f26c822a6028b7cf279758f1c41460bd54f49e3ec46a6ebbe1233970e60d007a9ac0e29a6af6c8479f243
   languageName: node
   linkType: hard
 
-"@goodwidget/core@npm:0.1.4":
-  version: 0.1.4
-  resolution: "@goodwidget/core@npm:0.1.4"
+"@goodwidget/citizen-claim-widget@npm:0.2.3":
+  version: 0.2.3
+  resolution: "@goodwidget/citizen-claim-widget@npm:0.2.3"
   dependencies:
-    "@goodwidget/ui": "npm:0.1.4"
+    "@goodsdks/citizen-sdk": "npm:1.2.8"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
+    viem: "npm:^2.0.0"
+  peerDependencies:
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/2aa62bfce2b89ba4b72c38b4a5acc1dcc2e7cccf93ce9571bcbad771b13fa1abe1b0f0f4a7c0eb066e97204f71ee1ee5a0cf940b2cdf4f3e9637227e4a80970a
+  languageName: node
+  linkType: hard
+
+"@goodwidget/core@npm:0.1.7":
+  version: 0.1.7
+  resolution: "@goodwidget/core@npm:0.1.7"
+  dependencies:
+    "@goodwidget/ui": "npm:0.1.10"
     tamagui: "npm:1.121.0"
+    viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-native: ">=0.76.0"
   peerDependenciesMeta:
     react-native:
       optional: true
-  checksum: 10c0/b1993ef4011f79f318715bcc082054235ecca8ca5fd617531d8e80e5f1cd1aa40953e5123db81591954af2d8b731738e6a9c6825d5d5e27ec46d07df524ee25f
+  checksum: 10c0/517bdef3cf7ab7201d39eece8319344c1dd501fa5b4d019a2c38246ead7fdf2015e18b00ae3193f2d45680edd75a88261ff94106779b501cf1e3320562c825f7
   languageName: node
   linkType: hard
 
-"@goodwidget/core@npm:0.1.5":
-  version: 0.1.5
-  resolution: "@goodwidget/core@npm:0.1.5"
+"@goodwidget/embed@npm:0.1.6":
+  version: 0.1.6
+  resolution: "@goodwidget/embed@npm:0.1.6"
   dependencies:
-    "@goodwidget/ui": "npm:0.1.5"
-    tamagui: "npm:1.121.0"
-    viem: "npm:^2.0.0"
-  peerDependencies:
-    react: ">=18.0.0"
-    react-native: ">=0.76.0"
-  peerDependenciesMeta:
-    react-native:
-      optional: true
-  checksum: 10c0/45f3f7d9db15fe008dac5ef07a22979a38877736cb4ccdbf258010c182e9af3ee89d67e6281da8aae4d2fbc2b412fbcc1aebc1173040d6ed8f46341a16a64477
-  languageName: node
-  linkType: hard
-
-"@goodwidget/embed@npm:0.1.4":
-  version: 0.1.4
-  resolution: "@goodwidget/embed@npm:0.1.4"
-  dependencies:
-    "@goodwidget/core": "npm:0.1.4"
-    "@goodwidget/ui": "npm:0.1.4"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/ui": "npm:0.1.10"
     "@r2wc/react-to-web-component": "npm:^2.0.3"
     "@reown/appkit": "npm:^1.8.22"
     "@reown/appkit-adapter-wagmi": "npm:^1.8.22"
@@ -1008,45 +1057,61 @@ __metadata:
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/1d6c66804ee2541c180c7311e40dbc462ee0e9928867e50caf9fa48dbf42cbdda37c45f665550b0a592d4c7009ee6515319c9102a29f965d43f724d5c644be57
+  checksum: 10c0/7a1e2e20105f8ff6aa6be4201d3892ddeadc349f879b3b48e95c041788fb7ff5ae89b2dc8b26afef716c852e3a5d2396a4ccf68dc4a2c2d4bfbf35e81c0a3a52
   languageName: node
   linkType: hard
 
-"@goodwidget/goodreserve-widget@npm:0.1.7":
-  version: 0.1.7
-  resolution: "@goodwidget/goodreserve-widget@npm:0.1.7"
+"@goodwidget/goodreserve-widget@npm:0.1.10":
+  version: 0.1.10
+  resolution: "@goodwidget/goodreserve-widget@npm:0.1.10"
   dependencies:
-    "@goodsdks/good-reserve": "npm:^0.1.3"
-    "@goodwidget/core": "npm:0.1.4"
-    "@goodwidget/embed": "npm:0.1.4"
-    "@goodwidget/ui": "npm:0.1.4"
+    "@goodsdks/good-reserve": "npm:^0.1.5"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/9114aca1e94b4249dc5f0054b8cc5e643749ef1caf338d36bf84d005058e3f40171b87761e26aa4398305d55dd887ec9ef29d747ae2f57eb818d17b9f9bd3477
+  checksum: 10c0/b720da55c408d8e6afcac0602596b898956f9961369c9d568603d446abaedf57517ea7bcd9733983617b0990f644d7c750487069fdfd260da054f3c421611235
   languageName: node
   linkType: hard
 
-"@goodwidget/superfluid-campaign-widget@npm:0.1.7":
-  version: 0.1.7
-  resolution: "@goodwidget/superfluid-campaign-widget@npm:0.1.7"
+"@goodwidget/streaming-widget@npm:0.1.3":
+  version: 0.1.3
+  resolution: "@goodwidget/streaming-widget@npm:0.1.3"
   dependencies:
-    "@goodwidget/citizen-claim-widget": "npm:0.2.1"
-    "@goodwidget/core": "npm:0.1.5"
-    "@goodwidget/embed": "npm:0.1.4"
-    "@goodwidget/ui": "npm:0.1.6"
+    "@goodsdks/streaming-sdk": "npm:1.1.0"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
     viem: "npm:^2.0.0"
   peerDependencies:
     react: ">=18.0.0"
     react-dom: ">=18.0.0"
-  checksum: 10c0/e84e3a8b6818a896dd23c3cf1184281b83e0d0137abe3c28286e994593d268e0722f6bbe0c669103f88e45db98e47b2944c79c0ea080e07eed1e7dce42125e6f
+  checksum: 10c0/912c0e9e895f2afaacc91a1135f66ae40058583498527636b071a5991a336fd3a352ab7ee614ba02763af6e4873deb5652de55d8ea99614abf99fc7b820b9e37
   languageName: node
   linkType: hard
 
-"@goodwidget/ui@npm:0.1.4":
-  version: 0.1.4
-  resolution: "@goodwidget/ui@npm:0.1.4"
+"@goodwidget/superfluid-campaign-widget@npm:0.2.4":
+  version: 0.2.4
+  resolution: "@goodwidget/superfluid-campaign-widget@npm:0.2.4"
+  dependencies:
+    "@goodwidget/citizen-claim-widget": "npm:0.2.3"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/ui": "npm:0.1.10"
+    viem: "npm:^2.0.0"
+  peerDependencies:
+    react: ">=18.0.0"
+    react-dom: ">=18.0.0"
+  checksum: 10c0/f56a34e58bbe235cfe2d9b59e511c4f60c985af5f99c2b9c785e146b4780d7df9c6e3a262477fa0c8cb426e0bb7e89c8aafd4bfa3682ff9af79aeee10d97e3c9
+  languageName: node
+  linkType: hard
+
+"@goodwidget/ui@npm:0.1.10":
+  version: 0.1.10
+  resolution: "@goodwidget/ui@npm:0.1.10"
   dependencies:
     "@tamagui/animations-react-native": "npm:^1.121.0"
     "@tamagui/core": "npm:1.121.0"
@@ -1065,57 +1130,16 @@ __metadata:
       optional: true
     react-native-svg:
       optional: true
-  checksum: 10c0/72c49ed585adfa5dc04e690e1285082cf3584f941da4752e112bd214d337fa5fd1b14d25d46e83e050b8e1a7451ebb991ccc3f8519b688df7601bdba8311d097
+  checksum: 10c0/3133af68a8d84222f577f44138300bfb0733e442ae28fe1ee119a8d3e532a99e31d88f85cf24d4b5cd0afbd84b99462c06ef0a9af5d9f9902af0ce7550bdd0b8
   languageName: node
   linkType: hard
 
-"@goodwidget/ui@npm:0.1.5":
-  version: 0.1.5
-  resolution: "@goodwidget/ui@npm:0.1.5"
-  dependencies:
-    "@tamagui/animations-react-native": "npm:^1.121.0"
-    "@tamagui/core": "npm:1.121.0"
-    "@tamagui/lucide-icons": "npm:1.121.0"
-    "@tamagui/themes": "npm:1.121.0"
-    tamagui: "npm:1.121.0"
+"@graphql-typed-document-node/core@npm:^3.2.0":
+  version: 3.2.0
+  resolution: "@graphql-typed-document-node/core@npm:3.2.0"
   peerDependencies:
-    "@react-native-clipboard/clipboard": ">=1.14.0"
-    react: ">=18.0.0"
-    react-native: ">=0.76.0"
-    react-native-svg: ">=12"
-  peerDependenciesMeta:
-    "@react-native-clipboard/clipboard":
-      optional: true
-    react-native:
-      optional: true
-    react-native-svg:
-      optional: true
-  checksum: 10c0/e4fc4dcb255dc7216b33a10a1742a664ee44206e687a42dab81489715e84c2b2da09428ec3f493ed92fe5516d5c97af7a73359e1d5f323f1aac5a6c16d93ba10
-  languageName: node
-  linkType: hard
-
-"@goodwidget/ui@npm:0.1.6":
-  version: 0.1.6
-  resolution: "@goodwidget/ui@npm:0.1.6"
-  dependencies:
-    "@tamagui/animations-react-native": "npm:^1.121.0"
-    "@tamagui/core": "npm:1.121.0"
-    "@tamagui/lucide-icons": "npm:1.121.0"
-    "@tamagui/themes": "npm:1.121.0"
-    tamagui: "npm:1.121.0"
-  peerDependencies:
-    "@react-native-clipboard/clipboard": ">=1.14.0"
-    react: ">=18.0.0"
-    react-native: ">=0.76.0"
-    react-native-svg: ">=12"
-  peerDependenciesMeta:
-    "@react-native-clipboard/clipboard":
-      optional: true
-    react-native:
-      optional: true
-    react-native-svg:
-      optional: true
-  checksum: 10c0/7d4e87ccfa5264fd1ec9c5053b8e998b8b1c4ad5135bc1086cc7319d8b886c742e87a1b683eee8d1270fb18973dfaf1b49470fab35bb7d2bcbc28f958706a469
+    graphql: ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
+  checksum: 10c0/94e9d75c1f178bbae8d874f5a9361708a3350c8def7eaeb6920f2c820e82403b7d4f55b3735856d68e145e86c85cbfe2adc444fdc25519cd51f108697e99346c
   languageName: node
   linkType: hard
 
@@ -1664,15 +1688,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@noble/curves@npm:1.4.2, @noble/curves@npm:~1.4.0":
-  version: 1.4.2
-  resolution: "@noble/curves@npm:1.4.2"
-  dependencies:
-    "@noble/hashes": "npm:1.4.0"
-  checksum: 10c0/65620c895b15d46e8087939db6657b46a1a15cd4e0e4de5cd84b97a0dfe0af85f33a431bb21ac88267e3dc508618245d4cb564213959d66a84d690fe18a63419
-  languageName: node
-  linkType: hard
-
 "@noble/curves@npm:1.8.0":
   version: 1.8.0
   resolution: "@noble/curves@npm:1.8.0"
@@ -1709,6 +1724,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@noble/curves@npm:^2.4.0":
+  version: 2.4.0
+  resolution: "@noble/curves@npm:2.4.0"
+  dependencies:
+    "@noble/hashes": "npm:2.4.0"
+  checksum: 10c0/b60b737f65cc4e128dd94fea467df1ed73c5c0c089ef1bdb61614a0897db1fa7151d7f95bb7205854a9030d3f80a879e00f3bb74990befde061184ae43dfaec6
+  languageName: node
+  linkType: hard
+
 "@noble/ed25519@npm:3.1.0, @noble/ed25519@npm:^3.0.0":
   version: 3.1.0
   resolution: "@noble/ed25519@npm:3.1.0"
@@ -1723,7 +1747,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@noble/hashes@npm:1.4.0, @noble/hashes@npm:~1.4.0":
+"@noble/hashes@npm:1.4.0":
   version: 1.4.0
   resolution: "@noble/hashes@npm:1.4.0"
   checksum: 10c0/8c3f005ee72e7b8f9cff756dfae1241485187254e3f743873e22073d63906863df5d4f13d441b7530ea614b7a093f0d889309f28b59850f33b66cb26a779a4a5
@@ -1748,6 +1772,13 @@ __metadata:
   version: 2.2.0
   resolution: "@noble/hashes@npm:2.2.0"
   checksum: 10c0/cad8630c504d6b9271984f685cd0af9101b40988fc2dfbe17ccdf068a9941f95cc5c9957d89e9ca4b7ca94c15cb35f93510c5d53a09fbcc83ee503b93d0a1034
+  languageName: node
+  linkType: hard
+
+"@noble/hashes@npm:2.4.0, @noble/hashes@npm:^2.4.0":
+  version: 2.4.0
+  resolution: "@noble/hashes@npm:2.4.0"
+  checksum: 10c0/f5820a38c52886073a69722a030688ad188bbacb822d01554545371259961c2b916266c57c013c2ce5a0d78aec977142fc68fd2a79be4c97b0644fcee9bb35f6
   languageName: node
   linkType: hard
 
@@ -2652,7 +2683,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@rollup/rollup-linux-x64-gnu@npm:4.61.1, @rollup/rollup-linux-x64-gnu@npm:^4.24.4":
+"@rollup/rollup-linux-x64-gnu@npm:4.61.1":
   version: 4.61.1
   resolution: "@rollup/rollup-linux-x64-gnu@npm:4.61.1"
   conditions: os=linux & cpu=x64 & libc=glibc
@@ -2805,21 +2836,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@scure/base@npm:~1.1.6":
-  version: 1.1.9
-  resolution: "@scure/base@npm:1.1.9"
-  checksum: 10c0/77a06b9a2db8144d22d9bf198338893d77367c51b58c72b99df990c0a11f7cadd066d4102abb15e3ca6798d1529e3765f55c4355742465e49aed7a0c01fe76e8
-  languageName: node
-  linkType: hard
-
-"@scure/bip32@npm:1.4.0":
-  version: 1.4.0
-  resolution: "@scure/bip32@npm:1.4.0"
-  dependencies:
-    "@noble/curves": "npm:~1.4.0"
-    "@noble/hashes": "npm:~1.4.0"
-    "@scure/base": "npm:~1.1.6"
-  checksum: 10c0/6849690d49a3bf1d0ffde9452eb16ab83478c1bc0da7b914f873e2930cd5acf972ee81320e3df1963eb247cf57e76d2d975b5f97093d37c0e3f7326581bf41bd
+"@scure/base@npm:^2.4.0":
+  version: 2.4.0
+  resolution: "@scure/base@npm:2.4.0"
+  checksum: 10c0/985a4bdcafa4289e0cb8b6d53453347308d5ff6ffcbe84d8fac102374fb419b52db565e98fa3931b79a4be1cc3218583065bbca27dfaabca687aac0f3db3639d
   languageName: node
   linkType: hard
 
@@ -2842,16 +2862,6 @@ __metadata:
     "@noble/hashes": "npm:2.2.0"
     "@scure/base": "npm:2.2.0"
   checksum: 10c0/1c71466ea3383657f58120427974c8e83ab1556b17df41e0b139e9b93998c7513f04bf54858fdc493074f0a2e6b7be07eb94715173f8c36932b7cada8ebed60d
-  languageName: node
-  linkType: hard
-
-"@scure/bip39@npm:1.3.0":
-  version: 1.3.0
-  resolution: "@scure/bip39@npm:1.3.0"
-  dependencies:
-    "@noble/hashes": "npm:~1.4.0"
-    "@scure/base": "npm:~1.1.6"
-  checksum: 10c0/1ae1545a7384a4d9e33e12d9e9f8824f29b0279eb175b0f0657c0a782c217920054f9a1d28eb316a417dfc6c4e0b700d6fbdc6da160670107426d52fcbe017a8
   languageName: node
   linkType: hard
 
@@ -3177,6 +3187,27 @@ __metadata:
   peerDependencies:
     webpack: ">=5.0.0"
   checksum: 10c0/1a24a3502dd673a5cb1c893196599c212a3aea1202d1a3d47934487f5055c80a3aae9ee1c7bde835257222d78ae3247c7b218a89beb45f89d391d673437a4782
+  languageName: node
+  linkType: hard
+
+"@sfpro/sdk@npm:^0.1.0":
+  version: 0.1.9
+  resolution: "@sfpro/sdk@npm:0.1.9"
+  peerDependencies:
+    "@wagmi/core": ^2
+    react: ">=18"
+    viem: ^2
+    wagmi: ^2
+  peerDependenciesMeta:
+    "@wagmi/core":
+      optional: true
+    react:
+      optional: true
+    viem:
+      optional: true
+    wagmi:
+      optional: true
+  checksum: 10c0/b800a428948d18674fb9ca2a1cec013cd56cdfd844f9b859249d7c174d1f4f99a2eafe74f542f4c11122c7c049389f68d5bbdc72278bcbbbb89586379034abe7
   languageName: node
   linkType: hard
 
@@ -6935,164 +6966,134 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@toruslabs/broadcast-channel@npm:^11.0.0":
-  version: 11.0.0
-  resolution: "@toruslabs/broadcast-channel@npm:11.0.0"
+"@toruslabs/broadcast-channel@npm:^14.0.0":
+  version: 14.0.0
+  resolution: "@toruslabs/broadcast-channel@npm:14.0.0"
   dependencies:
-    "@babel/runtime": "npm:^7.24.7"
-    "@toruslabs/eccrypto": "npm:^5.0.0"
-    "@toruslabs/metadata-helpers": "npm:^6.0.0"
-    loglevel: "npm:^1.9.1"
-    oblivious-set: "npm:1.4.0"
-    socket.io-client: "npm:^4.7.5"
-    unload: "npm:^2.4.1"
-  checksum: 10c0/2f88e4ee6d1b615373e5630f0b5a9bcd7cf056d2602f32b1888e733a6b3334eea31acff4170bb52fe2e9e74e6a648164b2a70b393e3b57bab32a44f8163c1e85
+    "@toruslabs/constants": "npm:^17.0.0"
+    "@toruslabs/eccrypto": "npm:^8.0.0"
+    "@toruslabs/metadata-helpers": "npm:^9.0.0"
+    loglevel: "npm:^1.9.2"
+    oblivious-set: "npm:^2.0.0"
+    socket.io-client: "npm:^4.8.4"
+  checksum: 10c0/4753b7240cfdc26f9c25f87ff74bb5367ddba8d3df2911f40c89c60d603397f502f6a97a98bb342f294bf08ba72568ee2ffb6b524ffe912d615fa0fabce5e58c
   languageName: node
   linkType: hard
 
-"@toruslabs/bs58@npm:^1.0.0":
-  version: 1.0.0
-  resolution: "@toruslabs/bs58@npm:1.0.0"
-  peerDependencies:
-    "@babel/runtime": 7.x
-  checksum: 10c0/fce6a8d51c487daa5066f4c3df08b82c8f727f5b08986e0eee8b7e00a9d1eca2c5dc23f4de5789ff1ce5edfe0c589f1cc79d0acf88e0a489e4c133fd90fcf456
+"@toruslabs/constants@npm:^17.0.0":
+  version: 17.0.0
+  resolution: "@toruslabs/constants@npm:17.0.0"
+  checksum: 10c0/939982d0a03ad6a99b282b37192b76d254060f49a082fa635db264f4b47e46730fc830cd4974e9900e27f6e6611eba589004519d0258a29d8a95aa4c511fb4eb
   languageName: node
   linkType: hard
 
-"@toruslabs/constants@npm:^14.0.0, @toruslabs/constants@npm:^14.1.1, @toruslabs/constants@npm:^14.2.0":
-  version: 14.2.0
-  resolution: "@toruslabs/constants@npm:14.2.0"
-  peerDependencies:
-    "@babel/runtime": 7.x
-  checksum: 10c0/125f80b29384bac8a5aedb90336df4bd075c84f172334ba02fda6dfeb910279a9b63f37d3ccedff2dad63e272a766198f59a1f5fa9a591167b0d36fd2c135b58
-  languageName: node
-  linkType: hard
-
-"@toruslabs/customauth@npm:^20.4.0":
-  version: 20.4.0
-  resolution: "@toruslabs/customauth@npm:20.4.0"
+"@toruslabs/customauth@npm:^23.0.0":
+  version: 23.0.0
+  resolution: "@toruslabs/customauth@npm:23.0.0"
   dependencies:
     "@chaitanyapotti/register-service-worker": "npm:^1.7.4"
-    "@toruslabs/broadcast-channel": "npm:^11.0.0"
-    "@toruslabs/constants": "npm:^14.0.0"
-    "@toruslabs/eccrypto": "npm:^5.0.4"
-    "@toruslabs/fetch-node-details": "npm:^14.0.1"
-    "@toruslabs/http-helpers": "npm:^7.0.0"
-    "@toruslabs/metadata-helpers": "npm:^6.0.0"
-    "@toruslabs/session-manager": "npm:^3.1.0"
-    "@toruslabs/torus.js": "npm:^15.1.1"
-    base64url: "npm:^3.0.1"
-    bowser: "npm:^2.11.0"
-    deepmerge: "npm:^4.3.1"
+    "@fastify/deepmerge": "npm:^3.2.4"
+    "@toruslabs/broadcast-channel": "npm:^14.0.0"
+    "@toruslabs/constants": "npm:^17.0.0"
+    "@toruslabs/eccrypto": "npm:^8.0.0"
+    "@toruslabs/fetch-node-details": "npm:^17.0.0"
+    "@toruslabs/http-helpers": "npm:^10.1.0"
+    "@toruslabs/metadata-helpers": "npm:^9.0.0"
+    "@toruslabs/session-manager": "npm:^6.0.0"
+    "@toruslabs/torus.js": "npm:^19.0.0"
+    bowser: "npm:^2.15.0"
     events: "npm:^3.3.0"
     loglevel: "npm:^1.9.2"
   peerDependencies:
-    "@babel/runtime": ^7.x
-    "@sentry/types": ^8.x
+    "@sentry/core": ^11.x
   peerDependenciesMeta:
-    "@sentry/types":
+    "@sentry/core":
       optional: true
-  checksum: 10c0/4e2dbbcc3152787659d2e75a8d1a71d9bc1e11734b440551a6a345e6e5ca9a2c0a7702be3bee93d57685aaaf71676a9bce43de26a01b55e96f636b64a6ef0a08
+  checksum: 10c0/3cfe5934c91c313b42615cefa1d25ee94003b22f26a1834a9c1ebd8e0f926422dcf0fee02ad73f56a39f7b1d51e06c9bd136d26cf052b6195b4483d2b9a1e596
   languageName: node
   linkType: hard
 
-"@toruslabs/eccrypto@npm:^5.0.0, @toruslabs/eccrypto@npm:^5.0.4":
-  version: 5.0.4
-  resolution: "@toruslabs/eccrypto@npm:5.0.4"
+"@toruslabs/eccrypto@npm:^8.0.0":
+  version: 8.0.0
+  resolution: "@toruslabs/eccrypto@npm:8.0.0"
   dependencies:
-    elliptic: "npm:^6.5.5"
-  checksum: 10c0/2e18c58cf858c9ec900622a30d47d94ee1fac278af74398dd000aba6cd75d18134a515612ab1209e9dbd7bf291c868f3f2a01618146568371ae221a192ae7fc0
+    "@noble/curves": "npm:^2.4.0"
+  checksum: 10c0/2b8958443f869afab54116daca916c0d19f18cd27755349b034536e7d7e7d28f6f807a9f0db8e691f07ce9aa5830032f78ed136f2f80f5edd474ad19ef566277
   languageName: node
   linkType: hard
 
-"@toruslabs/fetch-node-details@npm:^14.0.1":
-  version: 14.2.0
-  resolution: "@toruslabs/fetch-node-details@npm:14.2.0"
+"@toruslabs/fetch-node-details@npm:^17.0.0":
+  version: 17.0.0
+  resolution: "@toruslabs/fetch-node-details@npm:17.0.0"
   dependencies:
-    "@toruslabs/constants": "npm:^14.2.0"
-    "@toruslabs/fnd-base": "npm:^14.2.0"
-    "@toruslabs/http-helpers": "npm:^7.0.0"
+    "@toruslabs/constants": "npm:^17.0.0"
+    "@toruslabs/fnd-base": "npm:^17.0.0"
+    "@toruslabs/http-helpers": "npm:^10.0.0"
+    loglevel: "npm:^1.9.2"
+  checksum: 10c0/c6b55cdd8b7dd6ecf8b31d42b5321cfeee011a1169a8d537c0202cd3c6d97e4434f2e83922de777d844459ebfbc1ee249628f22bc32162c385030a751cbd362c
+  languageName: node
+  linkType: hard
+
+"@toruslabs/fnd-base@npm:^17.0.0":
+  version: 17.0.0
+  resolution: "@toruslabs/fnd-base@npm:17.0.0"
+  dependencies:
+    "@toruslabs/constants": "npm:^17.0.0"
+  checksum: 10c0/74fbe489b76ddc7e9dd9d9a1f4440d21ec96cce25446124b1ab5c7a7071eac4a5e9a0c8730a83c16ebf9347bc22df7b0360de2bbda8ef0446c1912355c8b1788
+  languageName: node
+  linkType: hard
+
+"@toruslabs/http-helpers@npm:^10.0.0, @toruslabs/http-helpers@npm:^10.1.0":
+  version: 10.1.0
+  resolution: "@toruslabs/http-helpers@npm:10.1.0"
+  dependencies:
+    "@fastify/deepmerge": "npm:^3.2.4"
     loglevel: "npm:^1.9.2"
   peerDependencies:
-    "@babel/runtime": 7.x
-  checksum: 10c0/29a3ffc9f078ea299d8287d4678259e0d2ea842e59cc99883b632eedcf76c3079ecfc6058c25608fe5e5f2493a7e6721816c5a7422363b9f74adf26e1b93033b
-  languageName: node
-  linkType: hard
-
-"@toruslabs/fnd-base@npm:^14.2.0":
-  version: 14.2.0
-  resolution: "@toruslabs/fnd-base@npm:14.2.0"
-  dependencies:
-    "@toruslabs/constants": "npm:^14.2.0"
-  peerDependencies:
-    "@babel/runtime": 7.x
-  checksum: 10c0/263fd346d05796655275b11bc7538dc1ec2a14262ecac80d5a4028bcc6cacfa42656c509a88633f5ae8a3b1b6f7617838ae6e1e44700ef44233715eef18ac5ab
-  languageName: node
-  linkType: hard
-
-"@toruslabs/http-helpers@npm:^7.0.0":
-  version: 7.0.1
-  resolution: "@toruslabs/http-helpers@npm:7.0.1"
-  dependencies:
-    deepmerge: "npm:^4.3.1"
-    loglevel: "npm:^1.9.2"
-  peerDependencies:
-    "@babel/runtime": ^7.x
-    "@sentry/types": ^8.x
+    "@sentry/core": ^10.x || ^11.x
   peerDependenciesMeta:
-    "@sentry/types":
+    "@sentry/core":
       optional: true
-  checksum: 10c0/2981ce4138e8cea5b545f89b60e3f7478321607c213d8f286b50ebea592d5778b8399343d4444417e44caa6387ba9f3c08106398d50268347efbb0b82473d0ea
+  checksum: 10c0/0b7b7ed5fdbe7cf8f725e69f5fa7a8bcf09ac0abf247270b6ce381d2956783a98a813c744217c4a7de7f8ff82221d2a7442ec75170fe7159871dfa223541bc21
   languageName: node
   linkType: hard
 
-"@toruslabs/metadata-helpers@npm:^6.0.0":
+"@toruslabs/metadata-helpers@npm:^9.0.0":
+  version: 9.0.0
+  resolution: "@toruslabs/metadata-helpers@npm:9.0.0"
+  dependencies:
+    "@noble/curves": "npm:^2.4.0"
+    "@noble/hashes": "npm:^2.4.0"
+    "@scure/base": "npm:^2.4.0"
+    "@toruslabs/eccrypto": "npm:^8.0.0"
+    "@toruslabs/http-helpers": "npm:^10.0.0"
+    json-stable-stringify: "npm:^1.3.0"
+  checksum: 10c0/328a438053ebf16e46cf8314c4931be2cab2517f5f807c7fb063985694e8ea5ed363b5cf58c0f23aa2284784e808a301aa9f12b01fbd718f2d2893c92b04aa3d
+  languageName: node
+  linkType: hard
+
+"@toruslabs/session-manager@npm:^6.0.0":
   version: 6.0.0
-  resolution: "@toruslabs/metadata-helpers@npm:6.0.0"
+  resolution: "@toruslabs/session-manager@npm:6.0.0"
   dependencies:
-    "@toruslabs/eccrypto": "npm:^5.0.0"
-    "@toruslabs/http-helpers": "npm:^7.0.0"
-    elliptic: "npm:^6.5.5"
-    ethereum-cryptography: "npm:^2.2.0"
-    json-stable-stringify: "npm:^1.1.1"
-  peerDependencies:
-    "@babel/runtime": 7.x
-  checksum: 10c0/41588e4db7303448ca032cc4bba448dbba3926a233e348a39fc6f5dd5031099153a7c57d8a3cc9ec173a5883f73678da47f80df92bc51671ecbf0ceebcb5c68c
+    "@toruslabs/eccrypto": "npm:^8.0.0"
+    "@toruslabs/http-helpers": "npm:^10.0.0"
+    "@toruslabs/metadata-helpers": "npm:^9.0.0"
+  checksum: 10c0/f4bc7eeedf297fa86480ed1109fcf13eafccda51c88c7a7cd537c6a18d59c13b8c46b2d80480ea19945dd27732d84c8d8254e1e66afe2b397ba52ae725d13f02
   languageName: node
   linkType: hard
 
-"@toruslabs/session-manager@npm:^3.1.0":
-  version: 3.2.0
-  resolution: "@toruslabs/session-manager@npm:3.2.0"
+"@toruslabs/torus.js@npm:^19.0.0":
+  version: 19.0.0
+  resolution: "@toruslabs/torus.js@npm:19.0.0"
   dependencies:
-    "@rollup/rollup-linux-x64-gnu": "npm:^4.24.4"
-    "@toruslabs/constants": "npm:^14.1.1"
-    "@toruslabs/eccrypto": "npm:^5.0.4"
-    "@toruslabs/http-helpers": "npm:^7.0.0"
-    "@toruslabs/metadata-helpers": "npm:^6.0.0"
-  dependenciesMeta:
-    "@rollup/rollup-linux-x64-gnu":
-      optional: true
-  checksum: 10c0/297869de308f4498657b0157b7249c50f743f925ee1faf8938932b491648e7dc7b0d6e9719184e07e77fe0ef3089a2f541e10c20555d856e7df5549e203b230b
-  languageName: node
-  linkType: hard
-
-"@toruslabs/torus.js@npm:^15.1.1":
-  version: 15.1.1
-  resolution: "@toruslabs/torus.js@npm:15.1.1"
-  dependencies:
-    "@toruslabs/bs58": "npm:^1.0.0"
-    "@toruslabs/constants": "npm:^14.0.0"
-    "@toruslabs/eccrypto": "npm:^5.0.4"
-    "@toruslabs/http-helpers": "npm:^7.0.0"
-    bn.js: "npm:^5.2.1"
-    elliptic: "npm:^6.5.7"
-    ethereum-cryptography: "npm:^2.2.1"
-    json-stable-stringify: "npm:^1.1.1"
+    "@toruslabs/constants": "npm:^17.0.0"
+    "@toruslabs/eccrypto": "npm:^8.0.0"
+    "@toruslabs/http-helpers": "npm:^10.0.0"
+    "@toruslabs/metadata-helpers": "npm:^9.0.0"
+    json-stable-stringify: "npm:^1.3.0"
     loglevel: "npm:^1.9.2"
-  peerDependencies:
-    "@babel/runtime": 7.x
-  checksum: 10c0/e12d3d9bfa7b37a17c6333bf8f43f47dcbeecc04edb33d7adb936908024b5a0ed32cf565382cc5356c166da746c0b70c8682ac3d2d9fa692dfcc2e9df5879dbd
+  checksum: 10c0/891ce8d7999219ae0a39156367934ac97cbfc138047e0caa3a5ecd82cdea7284191bba8f15d31ef5de80741ca049bde26900d58ffc1fd6d43640dceb8edc687c
   languageName: node
   linkType: hard
 
@@ -8305,13 +8306,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"base64url@npm:^3.0.1":
-  version: 3.0.1
-  resolution: "base64url@npm:3.0.1"
-  checksum: 10c0/5ca9d6064e9440a2a45749558dddd2549ca439a305793d4f14a900b7256b5f4438ef1b7a494e1addc66ced5d20f5c010716d353ed267e4b769e6c78074991241
-  languageName: node
-  linkType: hard
-
 "baseline-browser-mapping@npm:^2.10.12, baseline-browser-mapping@npm:^2.9.19":
   version: 2.10.36
   resolution: "baseline-browser-mapping@npm:2.10.36"
@@ -8388,13 +8382,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"bn.js@npm:^5.2.1":
-  version: 5.2.3
-  resolution: "bn.js@npm:5.2.3"
-  checksum: 10c0/eef19cb9cf5e91e91e3e0f036b799ce6c72f79463c3934d62991c3dcdb58f6c94dc3d806495d9b0bf31cd121870ed79bb2115cea71b56c03e794fb71485031fa
-  languageName: node
-  linkType: hard
-
 "borsh@npm:^2.0.0":
   version: 2.0.0
   resolution: "borsh@npm:2.0.0"
@@ -8402,10 +8389,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"bowser@npm:^2.11.0":
-  version: 2.14.1
-  resolution: "bowser@npm:2.14.1"
-  checksum: 10c0/bb69b55ba7f0456e3dc07d0cfd9467f985581f640ba8fd426b08754a6737ee0d6cf3b50607941e5255f04c83075b952ece0599f978dd4d20f1e95461104c5ffd
+"bowser@npm:^2.15.0":
+  version: 2.15.1
+  resolution: "bowser@npm:2.15.1"
+  checksum: 10c0/76dbe29481ef1fcc26af0389c325649153de468a73418cfc1d674fb3f24981aa0232768ccd2508419b72666ffba3928ea85557b1000ddfb7af64fcac3312aac1
   languageName: node
   linkType: hard
 
@@ -9029,13 +9016,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"deepmerge@npm:^4.3.1":
-  version: 4.3.1
-  resolution: "deepmerge@npm:4.3.1"
-  checksum: 10c0/e53481aaf1aa2c4082b5342be6b6d8ad9dfe387bc92ce197a66dea08bd4265904a087e75e464f14d1347cf2ac8afe1e4c16b266e0561cc5df29382d3c5f80044
-  languageName: node
-  linkType: hard
-
 "define-data-property@npm:^1.1.4":
   version: 1.1.4
   resolution: "define-data-property@npm:1.1.4"
@@ -9293,7 +9273,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"elliptic@npm:^6.5.5, elliptic@npm:^6.5.7":
+"elliptic@npm:^6.5.7":
   version: 6.6.1
   resolution: "elliptic@npm:6.6.1"
   dependencies:
@@ -9577,18 +9557,6 @@ __metadata:
   version: 1.8.1
   resolution: "etag@npm:1.8.1"
   checksum: 10c0/12be11ef62fb9817314d790089a0a49fae4e1b50594135dcb8076312b7d7e470884b5100d249b28c18581b7fd52f8b485689ffae22a11ed9ec17377a33a08f84
-  languageName: node
-  linkType: hard
-
-"ethereum-cryptography@npm:^2.2.0, ethereum-cryptography@npm:^2.2.1":
-  version: 2.2.1
-  resolution: "ethereum-cryptography@npm:2.2.1"
-  dependencies:
-    "@noble/curves": "npm:1.4.2"
-    "@noble/hashes": "npm:1.4.0"
-    "@scure/bip32": "npm:1.4.0"
-    "@scure/bip39": "npm:1.3.0"
-  checksum: 10c0/c6c7626d393980577b57f709878b2eb91f270fe56116044b1d7afb70d5c519cddc0c072e8c05e4a335e05342eb64d9c3ab39d52f78bb75f76ad70817da9645ef
   languageName: node
   linkType: hard
 
@@ -10061,17 +10029,20 @@ __metadata:
   dependencies:
     "@amplitude/analytics-browser": "npm:^2.43.0"
     "@amplitude/analytics-node": "npm:^1.5.59"
+    "@babel/runtime": "npm:^7.29.14"
     "@bigmi/client": "npm:^0.9.0"
     "@biomejs/biome": "npm:^2.5.3"
     "@bitcoinerlab/secp256k1": "npm:^1.2.0"
     "@electric-sql/pglite": "npm:^0.5.3"
     "@gooddollar/goodprotocol": "npm:^2.2.0"
-    "@goodwidget/ai-credits-widget": "npm:0.1.11"
-    "@goodwidget/core": "npm:0.1.5"
-    "@goodwidget/embed": "npm:0.1.4"
-    "@goodwidget/goodreserve-widget": "npm:0.1.7"
-    "@goodwidget/superfluid-campaign-widget": "npm:0.1.7"
-    "@goodwidget/ui": "npm:0.1.6"
+    "@goodwidget/ai-credits-widget": "npm:0.1.19"
+    "@goodwidget/bridging-widget": "npm:0.1.2"
+    "@goodwidget/core": "npm:0.1.7"
+    "@goodwidget/embed": "npm:0.1.6"
+    "@goodwidget/goodreserve-widget": "npm:0.1.10"
+    "@goodwidget/streaming-widget": "npm:0.1.3"
+    "@goodwidget/superfluid-campaign-widget": "npm:0.2.4"
+    "@goodwidget/ui": "npm:0.1.10"
     "@hcaptcha/react-hcaptcha": "npm:^2.0.2"
     "@json-rpc-tools/utils": "npm:^1.7.6"
     "@lifi/sdk": "npm:^4.1.0"
@@ -10088,7 +10059,7 @@ __metadata:
     "@sentry/nextjs": "npm:^10.56.0"
     "@solana-name-service/sns-sdk-kit": "npm:^0.10.0"
     "@solana/webcrypto-ed25519-polyfill": "npm:^6.9.0"
-    "@toruslabs/customauth": "npm:^20.4.0"
+    "@toruslabs/customauth": "npm:^23.0.0"
     "@types/async-retry": "npm:^1.4.9"
     "@types/hdkey": "npm:^2.1.0"
     "@types/node": "npm:26.1.1"
@@ -10151,6 +10122,24 @@ __metadata:
   version: 4.2.11
   resolution: "graceful-fs@npm:4.2.11"
   checksum: 10c0/386d011a553e02bc594ac2ca0bd6d9e4c22d7fa8cfbfc448a6d148c59ea881b092db9dbe3547ae4b88e55f1b01f7c4a2ecc53b310c042793e63aa44cf6c257f2
+  languageName: node
+  linkType: hard
+
+"graphql-request@npm:^7.1.2":
+  version: 7.4.0
+  resolution: "graphql-request@npm:7.4.0"
+  dependencies:
+    "@graphql-typed-document-node/core": "npm:^3.2.0"
+  peerDependencies:
+    graphql: 14 - 16
+  checksum: 10c0/066531d70b9c4656251e51c950ce9bee3df05291e12e2b983608d75ac3a70d700efd6488d273b043235dc125658973db38b21eba59e808863831a5a19a6a7b41
+  languageName: node
+  linkType: hard
+
+"graphql@npm:^16.9.0":
+  version: 16.14.2
+  resolution: "graphql@npm:16.14.2"
+  checksum: 10c0/a95a96961eaff55cc9fe9d31fae6f33499ac988b972d07ea5085024cb1333f515b902f376e7393a5489aa82200a8aff3eb96580e4d1b69d702ed19b6eb1ce97a
   languageName: node
   linkType: hard
 
@@ -10725,7 +10714,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"json-stable-stringify@npm:^1.1.1":
+"json-stable-stringify@npm:^1.3.0":
   version: 1.3.0
   resolution: "json-stable-stringify@npm:1.3.0"
   dependencies:
@@ -11104,7 +11093,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"loglevel@npm:^1.9.1, loglevel@npm:^1.9.2":
+"loglevel@npm:^1.9.2":
   version: 1.9.2
   resolution: "loglevel@npm:1.9.2"
   checksum: 10c0/1e317fa4648fe0b4a4cffef6de037340592cee8547b07d4ce97a487abe9153e704b98451100c799b032c72bb89c9366d71c9fb8192ada8703269263ae77acdc7
@@ -11876,10 +11865,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"oblivious-set@npm:1.4.0":
-  version: 1.4.0
-  resolution: "oblivious-set@npm:1.4.0"
-  checksum: 10c0/92fc4e0ed3e4e5a120f17e32964dc40671549704474aee94656ea8978837d8539d6e1655cc0ad42500315583eec41097fe38b58acd138ad8068a8083d0db2773
+"oblivious-set@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "oblivious-set@npm:2.0.0"
+  checksum: 10c0/04f681153ca9818fbc74912a28f6ecb4b766d928894d73534f5c43c6ef277ecc249feaaf03e6faa3484cc5fe4bc2c5fd59c07bd67490244b833f8180ac9cc5eb
   languageName: node
   linkType: hard
 
@@ -13480,15 +13469,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"socket.io-client@npm:^4.7.5":
-  version: 4.8.3
-  resolution: "socket.io-client@npm:4.8.3"
+"socket.io-client@npm:^4.8.4":
+  version: 4.8.4
+  resolution: "socket.io-client@npm:4.8.4"
   dependencies:
     "@socket.io/component-emitter": "npm:~3.1.0"
     debug: "npm:~4.4.1"
     engine.io-client: "npm:~6.6.1"
     socket.io-parser: "npm:~4.2.4"
-  checksum: 10c0/76c0d86de0b636d0bf5011cf3425212c900f43dac632db6eb493816920cd035af7ddd92fea9a106b45eb347405953c0414eb3a5d465b180215e46fc8b61420b3
+  checksum: 10c0/53f6266d85e375902f1ca417fb2c9ad523463fcd9c4b7aa66fb31792809c4b0d7b81cb760e9fac1b7cbb7bc4283feb39b37867e8ef2a5dcad99302f71ca2346f
   languageName: node
   linkType: hard
 
@@ -14203,13 +14192,6 @@ __metadata:
   version: 6.26.0
   resolution: "undici@npm:6.26.0"
   checksum: 10c0/cf2b4caf58c33d6582970991290cc7a6486d6e738845f25dcdd16952d708ec844815c6d30362919764fcaf30f719891289341f1ada496f003ce2700310453a47
-  languageName: node
-  linkType: hard
-
-"unload@npm:^2.4.1":
-  version: 2.4.1
-  resolution: "unload@npm:2.4.1"
-  checksum: 10c0/98bb7f276a217afc51b9ee330610a04324e4718649451b6068667a2b2f77504cdde54d344e80d2fc2843cf431e6c2ec8d57786551f296b03b51eaaca7cbdbe36
   languageName: node
   linkType: hard
 

@@ -335,6 +335,11 @@ export default function RouteSlider(
     }, 40_000)
     setIsSwapping(true)
 
+    // Route execution can outlive the session that started it; UI resets and
+    // redirects must only run for the account that initiated the swap.
+    const isInitiatingAccountActive = () =>
+      activityHistoryStore.getCurrentAccountToken() === initialAccountToken
+
     try {
       if (!lifiClient) {
         throw new Error(`LiFi not initialised`)
@@ -415,7 +420,7 @@ export default function RouteSlider(
           const allStepsDone = updatedRoute.steps.every(
             (step) => step.execution?.status === "DONE",
           )
-          if (allStepsDone) {
+          if (allStepsDone && isInitiatingAccountActive()) {
             clearStore()
             handleRedirectAfterSwap()
           }
@@ -461,7 +466,6 @@ export default function RouteSlider(
         })
         mutateBalances(selectedRoute.fromChainId)
         mutateBalances(selectedRoute.toChainId)
-        clearStore()
 
         updateToast({
           id: notifId,
@@ -470,7 +474,10 @@ export default function RouteSlider(
           status: "success",
         })
 
-        handleRedirectAfterSwap()
+        if (isInitiatingAccountActive()) {
+          clearStore()
+          handleRedirectAfterSwap()
+        }
       } else {
         throw new Error("Not all steps succeeded!")
       }

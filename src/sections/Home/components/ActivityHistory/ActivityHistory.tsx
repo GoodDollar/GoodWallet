@@ -29,7 +29,12 @@ export const ActivityHistory = () => {
   const { addresses } = useSessionContext()
   const [isOpen, setIsOpen] = useState(false)
   const [isChainSelectorOpen, setIsChainSelectorOpen] = useState(false)
-  const [item, setItem] = useState<ActivityHistoryItem>()
+  // Only the tx identity is stored; the drawer item is resolved from the live
+  // history so an open drawer reflects status changes (e.g. unconfirmed -> mined).
+  const [expandedTx, setExpandedTx] = useState<{
+    chainId: number
+    txHash: string
+  }>()
   const { isLoading, refreshHistory } = useSnapshot(activityHistoryStore)
   const perChain = useSnapshot(activityHistoryStore).perChain
   const { tokens, prices } = useTokenBalances()
@@ -42,7 +47,7 @@ export const ActivityHistory = () => {
 
   const onExpandItem = useCallback(
     (item: ActivityHistoryItem) => () => {
-      setItem(item)
+      setExpandedTx({ chainId: item.chainId, txHash: item.txHash })
       captureEvent({
         type: AnalyticsEventTypes.ActivityHistoryExpand,
         txHash: item.txHash,
@@ -133,6 +138,17 @@ export const ActivityHistory = () => {
       .sort((a, b) => b.timeStamp.getTime() - a.timeStamp.getTime())
   }, [perChain, mapTxListToActivityHistoryItemList])
 
+  const expandedItem = useMemo(
+    () =>
+      expandedTx &&
+      normalizedTransactions.find(
+        (tx) =>
+          tx.chainId === expandedTx.chainId &&
+          tx.txHash.toLowerCase() === expandedTx.txHash.toLowerCase(),
+      ),
+    [expandedTx, normalizedTransactions],
+  )
+
   const normalizedTransactionFilteredBySelectedChain = useMemo(() => {
     return normalizedTransactions
       .filter((e) => selectedChainId === null || selectedChainId === e.chainId)
@@ -214,7 +230,7 @@ export const ActivityHistory = () => {
       </Drawer>
 
       <Drawer open={isOpen} onClose={() => setIsOpen(false)}>
-        {item && <SliderItem {...item} />}
+        {expandedItem && <SliderItem {...expandedItem} />}
       </Drawer>
     </div>
   )

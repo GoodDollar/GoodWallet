@@ -28,7 +28,7 @@ import {
   getWalletConnectLogoutGeneration,
   trackWalletConnectApproval,
 } from "../store/walletConnectLogout"
-import { getInternalChainId } from "../utils/HelperUtils"
+import { getInternalChainId, getNamespaceChains } from "../utils/HelperUtils"
 import { isSessionCompatibleWithSigner } from "../utils/sessionValidation"
 import {
   getEip155Methods,
@@ -88,21 +88,13 @@ export const setupListeners = (
     const methods: string[] = []
     Object.entries(proposal.params.requiredNamespaces ?? {}).forEach(
       ([nsKey, namespaces]) => {
-        const chains = namespaces.chains ? [...namespaces.chains] : []
-        if (nsKey.includes(":") && !chains.includes(nsKey)) {
-          chains.push(nsKey)
-        }
-        requiredChainIds.push(...chains)
+        requiredChainIds.push(...getNamespaceChains(nsKey, namespaces))
         methods.push(...namespaces.methods)
       },
     )
     Object.entries(proposal.params.optionalNamespaces ?? {}).forEach(
       ([nsKey, namespaces]) => {
-        const chains = namespaces.chains ? [...namespaces.chains] : []
-        if (nsKey.includes(":") && !chains.includes(nsKey)) {
-          chains.push(nsKey)
-        }
-        optionalChainIds.push(...chains)
+        optionalChainIds.push(...getNamespaceChains(nsKey, namespaces))
         methods.push(...namespaces.methods)
       },
     )
@@ -454,11 +446,22 @@ export const setupListeners = (
         null,
         scope.assertActive,
       )
-      const authPayload = populateAuthPayload({
+      const populatedAuthPayload = populateAuthPayload({
         authPayload: authRequest.params.authPayload,
         chains: EIP155_CHAINS,
         methods: getEip155Methods(scope.signer),
       })
+      // populateAuthPayload returns the payload untouched when it carries no
+      // ReCap, so unsupported chains must be dropped here before signing.
+      const authPayload = {
+        ...populatedAuthPayload,
+        chains: populatedAuthPayload.chains.filter((chain) =>
+          EIP155_CHAINS.includes(chain),
+        ),
+      }
+      if (!authPayload.chains.length) {
+        throw new Error("No supported EVM chains requested")
+      }
       const messagesToSign = authPayload.chains.map((chain) => {
         const iss = `${chain}:${wallet.address}`
         return {

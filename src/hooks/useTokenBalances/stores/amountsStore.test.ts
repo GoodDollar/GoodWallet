@@ -25,11 +25,11 @@ vi.mock("@/chain/provider/provider", () => ({
   })),
 }))
 
-vi.mock("./focusStore", () => ({
-  focusStore: {
-    isWalletInFocus: true,
-  },
-}))
+// tokensStore subscribes to focusStore, so the mock must be a real valtio proxy.
+vi.mock("./focusStore", async () => {
+  const { proxy } = await import("valtio")
+  return { focusStore: proxy({ isWalletInFocus: true }) }
+})
 
 import { FixedNumber } from "ethers"
 

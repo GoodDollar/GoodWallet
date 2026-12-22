@@ -17,6 +17,7 @@ let activeAccount: string | undefined
 let currentAccountToken = 0
 const internalTxs = new Map<number, Tx[]>()
 let lastRefreshAllTimestamp = 0
+let refreshGeneration = 0
 
 export const getCurrentAccountToken = () => currentAccountToken
 
@@ -42,12 +43,18 @@ export const clearActivityHistory = () => {
   internalTxs.clear()
   lastRefreshAllTimestamp = 0
   activityHistoryStore.perChain = proxyMap()
+  // The in-flight refresh of the previous account no longer clears this flag
+  // (its token is stale), so reset it here to avoid a stuck loading state.
+  activityHistoryStore.isLoading = false
 }
 
 type ActivityHistoryStore = {
   perChain: Map<number, Tx[]>
   isLoading: boolean
-  refreshHistory: (addresses: Addresses | undefined) => Promise<void>
+  refreshHistory: (
+    addresses: Addresses | undefined,
+    force?: boolean,
+  ) => Promise<void>
   addPropagatingTx: (tx: Tx, token: number) => void
   replacePropagatingTx: (
     chainId: number,
@@ -287,7 +294,10 @@ const findReplacedHashes = async (
   return replaced
 }
 
-const refreshHistory = async (addresses: Addresses | undefined) => {
+const refreshHistory = async (
+  addresses: Addresses | undefined,
+  force = false,
+) => {
   const now = Date.now()
 
   // Derive a stable account key from the EVM address (the primary signer key).
@@ -300,28 +310,36 @@ const refreshHistory = async (addresses: Addresses | undefined) => {
     activeAccount = account
   }
 
-  if (!addresses || now - lastRefreshAllTimestamp < REFRESH_INTERVAL_MS) {
+  if (
+    !addresses ||
+    (!force && now - lastRefreshAllTimestamp < REFRESH_INTERVAL_MS)
+  ) {
     return
   }
 
   const token = currentAccountToken
   lastRefreshAllTimestamp = now
+  const generation = ++refreshGeneration
   activityHistoryStore.isLoading = true
 
   try {
-    await refreshAllChains(addresses, token)
+    await refreshAllChains(addresses, token, generation)
   } catch (error) {
     console.error(error)
   } finally {
-    if (token === currentAccountToken) {
+    if (token === currentAccountToken && generation === refreshGeneration) {
       activityHistoryStore.isLoading = false
     }
   }
 }
 
-const refreshAllChains = async (addresses: Addresses, token: number) => {
+const refreshAllChains = async (
+  addresses: Addresses,
+  token: number,
+  generation: number,
+) => {
   const promises = getAvailableChainIds(addresses).map((chainId) =>
-    refreshHistorySingleChain(addresses, chainId, token),
+    refreshHistorySingleChain(addresses, chainId, token, generation),
   )
   await Promise.allSettled(promises)
 }
@@ -330,6 +348,7 @@ const refreshHistorySingleChain = async (
   addresses: Addresses,
   chainId: number,
   token: number,
+  generation: number,
 ) => {
   const provider = getChainProvider(chainId)
   const address = addresses.get(provider.family)
@@ -341,7 +360,9 @@ const refreshHistorySingleChain = async (
   // Guard against late async writes: if the account changed or history was
   // cleared while the query was in flight, discard the stale response.
   const isCurrent = () =>
-    token === currentAccountToken && activeAccount === addresses.get("EVM")
+    token === currentAccountToken &&
+    generation === refreshGeneration &&
+    activeAccount === addresses.get("EVM")
   if (!isCurrent()) return
 
   const internal = internalTxs.get(chainId) ?? []

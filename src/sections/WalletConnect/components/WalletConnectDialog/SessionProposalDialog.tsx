@@ -7,7 +7,7 @@ import { ChainIcon } from "@/components/Typo/ChainIcon"
 import { truncateString } from "@/components/Utils/format"
 import { type Addresses, useSessionContext } from "@/login"
 
-import { getInternalChainId } from "../../utils/HelperUtils"
+import { getInternalChainId, getNamespaceChains } from "../../utils/HelperUtils"
 import { SessionsHeader } from "../SessionsHeader/SessionsHeader"
 import { getIcon } from "./utils"
 import styles from "./WalletConnectDialog.module.css"
@@ -22,18 +22,15 @@ export const extractChainIds = (
     | ProposalTypes.RequiredNamespaces,
 ) =>
   Object.entries(nameSpace)
-    .flatMap(([, required]) => {
-      if (!required.chains) {
-        return undefined
-      }
-      return required.chains.map((chain) => {
+    .flatMap(([namespaceKey, namespace]) =>
+      getNamespaceChains(namespaceKey, namespace).map((chain) => {
         try {
           return getInternalChainId(chain)
         } catch {
           return undefined
         }
-      })
-    })
+      }),
+    )
     .filter((c) => c !== undefined)
 
 const getTruncatedAddressForChainId = (

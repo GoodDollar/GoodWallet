@@ -84,6 +84,16 @@ export async function approveEIP155Request(
         if (sendTransaction.gas && !sendTransaction.gasLimit) {
           sendTransaction.gasLimit = sendTransaction.gas
         }
+        // The user approved the request's chain; a differing chainId inside the
+        // transaction must be rejected rather than silently rewritten.
+        if (
+          sendTransaction.chainId !== undefined &&
+          Number(sendTransaction.chainId) !== internalChainId
+        ) {
+          throw new Error(
+            "Transaction chainId does not match the requested network",
+          )
+        }
         const hash = await wallet
           .connect(provider)
           .sendTransactionHash({ ...sendTransaction, chainId: internalChainId })

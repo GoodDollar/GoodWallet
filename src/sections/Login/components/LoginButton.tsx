@@ -9,7 +9,6 @@ import {
   Captcha,
   usePKeyLogin,
   useReownLogin,
-  useTriggerTorusAggregateLogin,
   useTriggerTorusLogin,
 } from "@/login"
 import { ReownConnectionCancelledError } from "@/login/reown"
@@ -25,7 +24,7 @@ export const GoogleLoginButton: FC<{ isDefault?: boolean }> = ({
   isDefault,
 }) => {
   const { locale, translations } = useTranslation()
-  const onTriggerLogin = useTriggerTorusAggregateLogin(
+  const onTriggerLogin = useTriggerTorusLogin(
     network,
     web3AuthClientId,
     providers.google,

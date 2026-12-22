@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import { WIDGET_PROVIDER_METHOD_LIST } from "./provider/policy"
 import {
@@ -6,6 +6,7 @@ import {
   createWidgetRegistry,
   defineWidget,
   getWidgetDashboardActions,
+  trailingDashboardActions,
   WIDGETS,
   widgetDashboardActions,
 } from "./registry"
@@ -133,6 +134,18 @@ describe("widget registry", () => {
     ])
   })
 
+  it("exposes the Invite rewards shortcut as a trailing action on the GoodDollar invite tab", () => {
+    expect(trailingDashboardActions).toEqual([
+      {
+        id: "invite-rewards",
+        routeSlug: "gooddollar",
+        searchParams: "tab=invite",
+        label: "Invite rewards",
+        icon: { kind: "system", name: "BsCurrencyDollar" },
+      },
+    ])
+  })
+
   it("keeps hidden widget routes available while omitting their dashboard actions", () => {
     const hiddenWidget = defineWidget({
       ...widget,
@@ -157,7 +170,7 @@ describe("widget registry", () => {
     expect(superfluid).toMatchObject({
       widgetId: "goodwidget.superfluid-campaign",
       packageName: "@goodwidget/superfluid-campaign-widget",
-      packageVersion: "0.1.5",
+      packageVersion: "0.2.1",
       routeSlug: "superfluid-campaign",
       entry: { tagName: "gw-superfluid-campaign" },
       providerPolicy: {
@@ -176,6 +189,25 @@ describe("widget registry", () => {
     }
   })
 
+  it("uses the wallet tracking links for every Superfluid campaign action", () => {
+    const superfluid = WIDGETS.find(
+      (widget) => widget.widgetId === "goodwidget.superfluid-campaign",
+    )
+    expect(superfluid?.elementProps).toEqual({
+      actionLinks: {
+        "claim-ubi": "https://ubi.gd/3UuQxWV",
+        "invite-users": "https://ubi.gd/4j8IOXN",
+        "flow-state-vote": "https://ubi.gd/4j9NDiC",
+        "flow-state-funding": "https://ubi.gd/4AV2oNx",
+        "gardens-donation": "https://ubi.gd/4zzqRrj",
+        "gardens-funding": "https://ubi.gd/4C02hl6",
+        "ai-credits-purchase": "https://ubi.gd/4sRkCwz",
+        "ai-credits-subscription": "https://ubi.gd/4Ap8chU",
+      },
+      claimRewardsUrl: "https://ubi.gd/4sR6vY1",
+    })
+  })
+
   describe("AI Credits widget", () => {
     it("is present in the live WIDGETS array with the correct widgetId", () => {
       const aiCredits = WIDGETS.find(
@@ -184,6 +216,7 @@ describe("widget registry", () => {
       expect(aiCredits).toBeDefined()
       expect(aiCredits?.routeSlug).toBe("ai-credits")
       expect(aiCredits?.packageName).toBe("@goodwidget/ai-credits-widget")
+      expect(aiCredits?.packageVersion).toBe("0.1.15")
     })
 
     it("passes registry validation (createWidgetRegistry does not throw)", () => {
@@ -221,6 +254,72 @@ describe("widget registry", () => {
     })
   })
 
+  describe("Bridge dashboard shortcut", () => {
+    it.each([
+      [undefined, false],
+      ["false", false],
+      ["0", false],
+      ["true", true],
+      ["1", true],
+    ])("handles flag %s and keeps the hosted route", async (value, visible) => {
+      vi.stubEnv("NEXT_PUBLIC_GOODBRIDGE_WIDGET_DASHBOARD_ENABLED", value)
+      vi.resetModules()
+      try {
+        const { WIDGETS, widgetDashboardActions } = await import("./registry")
+        expect(
+          WIDGETS.find((widget) => widget.widgetId === "goodwidget.bridging"),
+        ).toMatchObject({
+          routeSlug: "goodbridge",
+          packageVersion: "0.1.2",
+          entry: { tagName: "gw-bridging" },
+          providerPolicy: { chainIds: [42220, 1, 122, 50] },
+          dashboardVisible: visible,
+        })
+        const action = widgetDashboardActions.find(
+          (entry) => entry.widgetId === "goodwidget.bridging",
+        )
+        if (visible) {
+          expect(action).toMatchObject({
+            label: "Bridge",
+            routeSlug: "goodbridge",
+            icon: { kind: "system", name: "BsLink45Deg" },
+          })
+        } else {
+          expect(action).toBeUndefined()
+        }
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+  })
+
+  describe("Bridge and Reserve XDC RPC", () => {
+    it.each([
+      [undefined, "https://xdc.public-rpc.com"],
+      [" ", "https://xdc.public-rpc.com"],
+      ["not a URL", "https://xdc.public-rpc.com"],
+      ["https://RPC.XDCRPC.COM./", "https://xdc.public-rpc.com"],
+      [" https://xdc.example.org/rpc ", "https://xdc.example.org/rpc"],
+    ])("uses a single allowed XDC endpoint for %s", async (value, expected) => {
+      vi.stubEnv("NEXT_PUBLIC_XDC_RPC_URL", value)
+      vi.resetModules()
+      try {
+        const { WIDGETS } = await import("./registry")
+        const bridge = WIDGETS.find(
+          (widget) => widget.widgetId === "goodwidget.bridging",
+        )
+        const reserve = WIDGETS.find(
+          (widget) => widget.widgetId === "goodwidget.goodreserve",
+        )
+        expect(bridge?.elementProps?.rpcUrls).toEqual({ 50: [expected] })
+        expect(reserve?.elementProps?.xdcRpcUrl).toBe(expected)
+        expect(bridge?.providerPolicy.chainIds).toContain(50)
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+  })
+
   describe("GoodReserve widget", () => {
     it("is present in the live WIDGETS array with the correct widgetId", () => {
       const goodReserve = WIDGETS.find(
@@ -230,7 +329,7 @@ describe("widget registry", () => {
       expect(goodReserve).toMatchObject({
         widgetId: "goodwidget.goodreserve",
         packageName: "@goodwidget/goodreserve-widget",
-        packageVersion: "0.1.7",
+        packageVersion: "0.1.10",
         routeSlug: "goodreserve",
         entry: { tagName: "gw-goodreserve-widget" },
         providerPolicy: {
@@ -269,6 +368,59 @@ describe("widget registry", () => {
         (w) => w.widgetId === "goodwidget.goodreserve",
       )
       expect(goodReserve?.providerPolicy.requiredMethods).toEqual([
+        ...WIDGET_PROVIDER_METHOD_LIST,
+      ])
+    })
+  })
+
+  describe("Streaming widget", () => {
+    it("is present in the live WIDGETS array with the correct widgetId", () => {
+      const streaming = WIDGETS.find(
+        (w) => w.widgetId === "goodwidget.streaming",
+      )
+      expect(streaming).toBeDefined()
+      expect(streaming).toMatchObject({
+        widgetId: "goodwidget.streaming",
+        packageName: "@goodwidget/streaming-widget",
+        packageVersion: "0.1.1",
+        routeSlug: "streaming",
+        entry: { tagName: "gw-streaming" },
+        providerPolicy: {
+          chainIds: [42220, 8453],
+        },
+      })
+    })
+
+    it("passes registry validation (createWidgetRegistry does not throw)", () => {
+      const streaming = WIDGETS.find(
+        (w) => w.widgetId === "goodwidget.streaming",
+      )
+      expect(streaming).toBeDefined()
+      if (!streaming) return
+      expect(() => createWidgetRegistry([streaming])).not.toThrow()
+    })
+
+    it("appears in widgetDashboardActions only when dashboardVisible", () => {
+      const streaming = WIDGETS.find(
+        (w) => w.widgetId === "goodwidget.streaming",
+      )
+      const action = widgetDashboardActions.find(
+        (a) => a.widgetId === "goodwidget.streaming",
+      )
+      if (streaming?.dashboardVisible === false) {
+        expect(action).toBeUndefined()
+      } else {
+        expect(action).toBeDefined()
+        expect(action?.routeSlug).toBe("streaming")
+        expect(action?.label).toBe("Streaming")
+      }
+    })
+
+    it("uses the shared provider method allowlist", () => {
+      const streaming = WIDGETS.find(
+        (w) => w.widgetId === "goodwidget.streaming",
+      )
+      expect(streaming?.providerPolicy.requiredMethods).toEqual([
         ...WIDGET_PROVIDER_METHOD_LIST,
       ])
     })

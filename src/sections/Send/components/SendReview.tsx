@@ -91,6 +91,13 @@ export function SendReview() {
       status: "pending",
     })
     setIsSending(true)
+    // The send may settle after the account changed; only reset the form and
+    // navigate when the session that started it is still the active one.
+    const resetIfSessionUnchanged = () => {
+      if (sessionState.session !== session) return
+      gotoHome()
+      resetFormData()
+    }
     submitTransaction
       .current({ session, accountToken })
       .then(() => {
@@ -114,8 +121,7 @@ export function SendReview() {
         })
 
         mutateBalancesForChain(selectedToken.chainId)
-        gotoHome()
-        resetFormData()
+        resetIfSessionUnchanged()
       })
       .catch((error) => {
         if (error instanceof UnconfirmedTransactionError) {
@@ -125,8 +131,7 @@ export function SendReview() {
             status: undefined,
             autoClose: true,
           })
-          gotoHome()
-          resetFormData()
+          resetIfSessionUnchanged()
           return
         }
         captureEvent({

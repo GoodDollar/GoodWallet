@@ -9,12 +9,14 @@ const {
   mockGetChainId,
   mockSwitchNetwork,
   mockGetProvider,
+  mockDisconnect,
 } = vi.hoisted(() => ({
   mockSubscribeAccount: vi.fn(),
   mockGetAddress: vi.fn(),
   mockGetChainId: vi.fn(),
   mockSwitchNetwork: vi.fn(),
   mockGetProvider: vi.fn(),
+  mockDisconnect: vi.fn(),
 }))
 
 vi.mock("@reown/appkit", () => ({
@@ -26,6 +28,7 @@ vi.mock("@reown/appkit", () => ({
     getChainId: mockGetChainId,
     switchNetwork: mockSwitchNetwork,
     getProvider: mockGetProvider,
+    disconnect: mockDisconnect,
   })),
 }))
 
@@ -58,6 +61,7 @@ vi.mock("@/chain/chains", () => ({
 
 vi.mock("@/config", () => ({
   config: {
+    enabledLoginOptions: { existingWallet: true },
     walletConnectEnabled: true,
     walletConnectProjectId: "test-project-id",
   },
@@ -65,6 +69,7 @@ vi.mock("@/config", () => ({
 
 import { sessionState } from "./context/SessionContext/state"
 import {
+  disconnectReown,
   getReownEip1193Provider,
   getReownSession,
   watchReownAccount,
@@ -97,6 +102,42 @@ describe("reown - coordinated switching and account monitoring", () => {
     sessionState.session = null
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  describe("disconnectReown", () => {
+    it("makes a following session read wait until the disconnect settled", async () => {
+      await activateSession()
+      let finishDisconnect: () => void = () => {}
+      mockDisconnect.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishDisconnect = resolve
+        }),
+      )
+      const events: string[] = []
+
+      const disconnecting = disconnectReown().then(() =>
+        events.push("disconnected"),
+      )
+      const sessionRead = getReownSession("direct", "existing_wallet", {
+        interactive: false,
+        expectedAddress: address,
+      }).then(() => events.push("session read"))
+
+      await Promise.resolve()
+      expect(events).toEqual([])
+
+      finishDisconnect()
+      await Promise.all([disconnecting, sessionRead])
+      expect(events).toEqual(["disconnected", "session read"])
+    })
+
+    it("still lets later session reads proceed after a failed disconnect", async () => {
+      await activateSession()
+      mockDisconnect.mockRejectedValue(new Error("disconnect failed"))
+
+      await expect(disconnectReown()).rejects.toThrow("disconnect failed")
+      await expect(activateSession()).resolves.toBeDefined()
+    })
   })
 
   describe("watchReownAccount", () => {

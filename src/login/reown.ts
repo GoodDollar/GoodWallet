@@ -33,6 +33,9 @@ export class ReownConnectionCancelledError extends Error {
 
 let appKitPromise: Promise<AppKit> | undefined
 let appKitInstance: AppKit | undefined
+// Logout disconnects without being awaited; a new connection must wait for it,
+// otherwise the late "disconnected" event would end the freshly created session.
+let pendingDisconnect: Promise<void> | undefined
 
 // A wallet-operation lock serialises the ensureChain → sign/submit sequence so
 // concurrent operations (e.g. parallel claims) cannot interleave chain switches.
@@ -89,13 +92,18 @@ const getNetworks = () => {
   }
 }
 
+// Connect Wallet login needs both its feature flag and a configured Reown project.
+export const isExistingWalletLoginEnabled = () =>
+  config.enabledLoginOptions.existingWallet && config.walletConnectEnabled
+
 const getAppKit = async (): Promise<AppKit> => {
   if (typeof window === "undefined") {
     throw new Error("Reown login is only available in browser")
   }
 
-  if (!config.walletConnectEnabled) {
-    throw new Error("WalletConnect is not configured")
+  // Gate every entry point (login and stored-session restore), not just the button.
+  if (!isExistingWalletLoginEnabled()) {
+    throw new Error("Connect Wallet login is not enabled")
   }
 
   appKitPromise ??= (async () => {
@@ -108,8 +116,10 @@ const getAppKit = async (): Promise<AppKit> => {
     await appKitInstance.ready()
     return appKitInstance
   })().catch((error) => {
-    // Allow a later attempt to retry initialization.
+    // AppKit caches its init promise on the instance, so a failed instance would
+    // keep rejecting. Drop both so a later attempt builds a fresh instance.
     appKitPromise = undefined
+    appKitInstance = undefined
     throw error
   })
 
@@ -271,6 +281,7 @@ export const getReownSession = async (
   options: GetReownSessionOptions = {},
 ): Promise<ISignerSession> => {
   const { interactive = true, expectedAddress } = options
+  await pendingDisconnect
   const appKit = await getAppKit()
   const connectedAddress = await connectAddress(appKit, interactive)
 
@@ -330,8 +341,9 @@ export const getReownSession = async (
     signTransaction: async () => {
       throw new Error("Connected wallets cannot sign raw transactions")
     },
-    submitTransaction: ({ nonce: _nonce, ...request }) =>
-      // The wallet owns nonce and fee selection for transactions it submits.
+    submitTransaction: (request) =>
+      // The request is forwarded as-is: callers that want the wallet to own the
+      // nonce omit it, while a dApp-chosen nonce (replace/cancel) is preserved.
       withWalletSigner(
         assertActive,
         (signer) => signer.sendUncheckedTransaction(request),
@@ -458,5 +470,11 @@ export const disconnectReown = async (): Promise<void> => {
     return
   }
 
-  await appKitInstance.disconnect("eip155")
+  const disconnecting = appKitInstance.disconnect("eip155")
+  // Failures are reported to the caller below; waiters only need it to settle.
+  pendingDisconnect = disconnecting.then(
+    () => undefined,
+    () => undefined,
+  )
+  await disconnecting
 }

@@ -12,6 +12,7 @@ import {
   xdc,
 } from "viem/chains"
 
+import { DEFAULT_XDC_RPC_URL } from "@/chain/rpc-defaults"
 import { config } from "@/config"
 import type { Addresses } from "@/login/types"
 
@@ -84,7 +85,7 @@ export const XDC = {
   },
   rpcUrls: {
     default: {
-      http: ["https://xdc.public-rpc.com"],
+      http: [DEFAULT_XDC_RPC_URL],
     },
   },
 }

@@ -95,3 +95,16 @@ export function getInternalChainId(chainId: string) {
   }
   throw new Error(`Unsupported chainId: ${chainId}`)
 }
+
+// A WalletConnect namespace key may itself be a chain (e.g. "eip155:1") when the
+// proposal omits `chains`; include it so every consumer sees the same chain list.
+export function getNamespaceChains(
+  namespaceKey: string,
+  namespace: { chains?: string[] },
+) {
+  const chains = namespace.chains ? [...namespace.chains] : []
+  if (namespaceKey.includes(":") && !chains.includes(namespaceKey)) {
+    chains.push(namespaceKey)
+  }
+  return chains
+}

@@ -8,6 +8,7 @@ import { Button, Icon } from "ui"
 import { useTranslation } from "translations"
 import { config } from "@/config"
 import { useSessionContext } from "@/login"
+import { isExistingWalletLoginEnabled } from "@/login/reown"
 import { isDeltaMobile } from "@/utils/getClientEnvironment"
 import { postMessageToReactNative } from "@/utils/messageReactNative"
 
@@ -30,8 +31,7 @@ export default function LoginDefault() {
     defaultValue: true,
   })
   const loginTranslations = translations.login
-  const isExistingWalletEnabled =
-    config.enabledLoginOptions.existingWallet && config.walletConnectEnabled
+  const isExistingWalletEnabled = isExistingWalletLoginEnabled()
   const showReconnect = !!reconnectReason && isExistingWalletEnabled
   const defaultMethod = showReconnect
     ? "existingwallet"
@@ -90,6 +90,11 @@ export default function LoginDefault() {
     ]
   }, [defaultMethod, isExistingWalletEnabled])
 
+  // A stored default can point to a method that is now disabled; in that case
+  // list every enabled method instead of rendering an empty login screen.
+  const hasEnabledDefault = btns.some((btn) => btn.isEnabled && btn.isDefault)
+  const shouldListOtherMethods = showOthers || !hasEnabledDefault
+
   if (showWelcomeDialog.value)
     return (
       <Onboarding
@@ -140,22 +145,23 @@ export default function LoginDefault() {
             {/* Default method */}
             {btns.find((btn) => btn.isEnabled && btn.isDefault)?.element}
 
-            {showOthers &&
+            {shouldListOtherMethods &&
               btns
                 .filter((btn) => !btn.isDefault && btn.isEnabled)
                 .map((btn) => <div key={btn.method}>{btn.element}</div>)}
 
             {/* Show others */}
-            {!showOthers && btns.filter((btn) => btn.isEnabled).length > 1 && (
-              <div className="animate-bounce animation-delay-5s">
-                <Button
-                  variant="outlined"
-                  full
-                  text="Other sign in options ▼"
-                  onClick={() => setShowOthers(true)}
-                />
-              </div>
-            )}
+            {!shouldListOtherMethods &&
+              btns.filter((btn) => btn.isEnabled).length > 1 && (
+                <div className="animate-bounce animation-delay-5s">
+                  <Button
+                    variant="outlined"
+                    full
+                    text="Other sign in options ▼"
+                    onClick={() => setShowOthers(true)}
+                  />
+                </div>
+              )}
           </div>
         </div>
       </div>

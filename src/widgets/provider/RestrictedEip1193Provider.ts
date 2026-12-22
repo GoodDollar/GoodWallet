@@ -372,9 +372,20 @@ export class RestrictedEip1193Provider {
       approvalParams,
       context,
     )
-    if (context.signer.submitTransaction) {
-      return await context.signer.submitTransaction({
-        ...populatedRequest,
+    const { signer } = context
+    if (signer.submitTransaction) {
+      // Widgets never choose the nonce: the external wallet owns nonce selection.
+      const { nonce: _widgetNonce, ...requestWithoutNonce } = populatedRequest
+      // Guard the queued wallet operation so it is rejected if the widget
+      // account or chain changed while it waited for the wallet lock.
+      const guardedSigner =
+        signer.withOperationGuard?.(() =>
+          this.#assertSigningContext(context),
+        ) ?? signer
+      const submitGuarded =
+        guardedSigner.submitTransaction ?? signer.submitTransaction
+      return await submitGuarded({
+        ...requestWithoutNonce,
         from: context.account,
       })
     }

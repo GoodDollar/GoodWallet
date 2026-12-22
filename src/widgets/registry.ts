@@ -1,15 +1,16 @@
-import { createElement, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import type { IconName } from "ui"
 
 import {
   BASE_CHAIN_ID,
   CELO_CHAIN_ID,
+  ETHEREUM_CHAIN_ID,
   FUSE_CHAIN_ID,
   XDC_CHAIN_ID,
 } from "@/chain/chain-ids"
+import { DEFAULT_XDC_RPC_URL } from "@/chain/rpc-defaults"
 
 import type { ReactWidgetLoader, WebComponentWidgetLoader } from "./hostTypes"
-import { AiCreditsIcon } from "./icons/AiCreditsIcon"
 import {
   WIDGET_EVM_CHAIN_IDS,
   WIDGET_PROVIDER_METHOD_LIST,
@@ -28,6 +29,8 @@ export type DashboardAction = {
   label: string
   icon: DashboardIcon
   widgetId?: string
+  /** Query string (without "?") appended to the action route, e.g. "tab=invite". */
+  searchParams?: string
 }
 
 const readBooleanEnv = (
@@ -162,7 +165,7 @@ export const createWidgetRegistry = (
 const aiCreditsWidget = defineWidget({
   widgetId: "goodwidget.ai-credits",
   packageName: "@goodwidget/ai-credits-widget",
-  packageVersion: "0.1.6",
+  packageVersion: "0.1.15",
   routeSlug: "ai-credits",
   displayName: "AI Credits",
   description: "Purchase AI compute credits with your G$ balance",
@@ -170,7 +173,7 @@ const aiCreditsWidget = defineWidget({
     process.env.NEXT_PUBLIC_AI_CREDITS_WIDGET_DASHBOARD_ENABLED,
     false,
   ),
-  icon: { kind: "local", render: () => createElement(AiCreditsIcon) },
+  icon: { kind: "system", name: "Sparkles" },
   integrationMode: "web-component",
   entry: {
     tagName: "ai-credits-widget",
@@ -215,7 +218,7 @@ const testFixtureWidget = defineWidget({
 const superfluidCampaignWidget = defineWidget({
   widgetId: "goodwidget.superfluid-campaign",
   packageName: "@goodwidget/superfluid-campaign-widget",
-  packageVersion: "0.1.5",
+  packageVersion: "0.2.1",
   routeSlug: "superfluid-campaign",
   displayName: "Superfluid Rewards",
   description: "Earn SUP rewards through GoodDollar and ecosystem actions",
@@ -234,13 +237,68 @@ const superfluidCampaignWidget = defineWidget({
     requiredMethods: WIDGET_PROVIDER_METHOD_LIST,
   },
   elementProps: {
+    // Tracked ubi.gd links for the in-wallet widget (utm_source=wallet). The
+    // Invite card is disabled for Season 7, so its link is registered but not opened.
     actionLinks: {
-      "flow-state-vote": "https://ubi.gd/4yVEYY5",
-      "flow-state-funding": "https://ubi.gd/3RNaK8Y",
-      "gardens-donation": "https://ubi.gd/4xpmldD",
-      "gardens-funding": "https://ubi.gd/457CB6R",
-      "invite-users": "https://ubi.gd/4q8oQyw",
-      "claim-ubi": "https://ubi.gd/4fGkU4r",
+      "claim-ubi": "https://ubi.gd/3UuQxWV",
+      "invite-users": "https://ubi.gd/4j8IOXN",
+      "flow-state-vote": "https://ubi.gd/4j9NDiC",
+      "flow-state-funding": "https://ubi.gd/4AV2oNx",
+      "gardens-donation": "https://ubi.gd/4zzqRrj",
+      "gardens-funding": "https://ubi.gd/4C02hl6",
+      "ai-credits-purchase": "https://ubi.gd/4sRkCwz",
+      "ai-credits-subscription": "https://ubi.gd/4Ap8chU",
+    },
+    // Tracked link opened by the widget header's "Claim SUP rewards" button.
+    claimRewardsUrl: "https://ubi.gd/4sR6vY1",
+  },
+})
+
+const getWidgetXdcRpcUrl = (configured: string | undefined) => {
+  const url = configured?.trim()
+  if (url) {
+    try {
+      const { hostname, protocol } = new URL(url)
+      // Do not put the rate-limited XDC endpoint back into either widget.
+      if (
+        (protocol === "https:" || protocol === "http:") &&
+        hostname.replace(/\.$/, "") !== "rpc.xdcrpc.com"
+      ) {
+        return url
+      }
+    } catch {
+      // An invalid override must not re-enable widget defaults.
+    }
+  }
+  return DEFAULT_XDC_RPC_URL
+}
+
+const goodBridgeWidget = defineWidget({
+  widgetId: "goodwidget.bridging",
+  packageName: "@goodwidget/bridging-widget",
+  packageVersion: "0.1.2",
+  routeSlug: "goodbridge",
+  displayName: "Bridge",
+  description: "Move G$ between supported networks",
+  dashboardVisible: readBooleanEnv(
+    process.env.NEXT_PUBLIC_GOODBRIDGE_WIDGET_DASHBOARD_ENABLED,
+    false,
+  ),
+  icon: { kind: "system", name: "BsLink45Deg" },
+  integrationMode: "web-component",
+  entry: {
+    tagName: "gw-bridging",
+    load: () => import("@goodwidget/bridging-widget/register"),
+  },
+  providerPolicy: {
+    chainIds: [CELO_CHAIN_ID, ETHEREUM_CHAIN_ID, FUSE_CHAIN_ID, XDC_CHAIN_ID],
+    requiredMethods: WIDGET_PROVIDER_METHOD_LIST,
+  },
+  elementProps: {
+    // Bridge has its own public clients, separate from the wallet signer.
+    // An explicit XDC list replaces (rather than appends to) Bridge's defaults.
+    rpcUrls: {
+      [XDC_CHAIN_ID]: [getWidgetXdcRpcUrl(process.env.NEXT_PUBLIC_XDC_RPC_URL)],
     },
   },
 })
@@ -248,7 +306,7 @@ const superfluidCampaignWidget = defineWidget({
 const goodReserveWidget = defineWidget({
   widgetId: "goodwidget.goodreserve",
   packageName: "@goodwidget/goodreserve-widget",
-  packageVersion: "0.1.7",
+  packageVersion: "0.1.10",
   routeSlug: "goodreserve",
   displayName: "GoodReserve",
   description: "Buy and sell G$ through the GoodDollar reserve",
@@ -266,12 +324,49 @@ const goodReserveWidget = defineWidget({
     chainIds: [CELO_CHAIN_ID, XDC_CHAIN_ID],
     requiredMethods: WIDGET_PROVIDER_METHOD_LIST,
   },
+  elementProps: {
+    xdcRpcUrl: getWidgetXdcRpcUrl(process.env.NEXT_PUBLIC_XDC_RPC_URL),
+  },
+})
+
+/**
+ * Superfluid streaming widget: money streams, GDA pool memberships, and Super
+ * Token balances. The package registers its Custom Element as a side effect
+ * when its register entry is imported.
+ */
+const streamingWidget = defineWidget({
+  widgetId: "goodwidget.streaming",
+  packageName: "@goodwidget/streaming-widget",
+  packageVersion: "0.1.1",
+  routeSlug: "streaming",
+  displayName: "Streaming",
+  description: "Manage money streams, pools, and Super Token balances",
+  dashboardVisible: readBooleanEnv(
+    process.env.NEXT_PUBLIC_STREAMING_WIDGET_DASHBOARD_ENABLED,
+    false,
+  ),
+  icon: { kind: "system", name: "Waves" },
+  integrationMode: "web-component",
+  entry: {
+    tagName: "gw-streaming",
+    load: () => import("@goodwidget/streaming-widget/register"),
+  },
+  providerPolicy: {
+    chainIds: [CELO_CHAIN_ID, BASE_CHAIN_ID],
+    requiredMethods: WIDGET_PROVIDER_METHOD_LIST,
+  },
 })
 
 export const WIDGETS: readonly RegisteredWidget[] =
   process.env.NEXT_PUBLIC_PLAYWRIGHT_TEST_MODE === "true"
     ? [testFixtureWidget]
-    : [superfluidCampaignWidget, aiCreditsWidget, goodReserveWidget]
+    : [
+        superfluidCampaignWidget,
+        aiCreditsWidget,
+        goodReserveWidget,
+        goodBridgeWidget,
+        streamingWidget,
+      ]
 export const widgetRegistry = createWidgetRegistry(WIDGETS)
 
 export const getWidgetByRoute = (
@@ -328,3 +423,17 @@ export const getWidgetDashboardActions = (
     )
 
 export const widgetDashboardActions = getWidgetDashboardActions(WIDGETS)
+
+/**
+ * Shortcut actions rendered after every core and widget action. They reuse an
+ * existing route (here the GoodDollar Invite rewards tab) instead of adding a page.
+ */
+export const trailingDashboardActions = [
+  {
+    id: "invite-rewards",
+    routeSlug: "gooddollar",
+    searchParams: "tab=invite",
+    label: "Invite rewards",
+    icon: { kind: "system", name: "BsCurrencyDollar" },
+  },
+] as const satisfies readonly DashboardAction[]

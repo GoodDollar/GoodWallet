@@ -28,6 +28,7 @@ type ProfileCardProps = {
   aggregatedUsdValue?: string
   isLoadingValue?: boolean
   onClickOptions?: () => void
+  onRefresh?: () => void
 }
 
 export const ProfileCard = ({
@@ -35,6 +36,7 @@ export const ProfileCard = ({
   profileImage,
   aggregatedUsdValue,
   isLoadingValue,
+  onRefresh,
 }: ProfileCardProps) => {
   const { translations } = useTranslation()
   const { signer, addresses } = useSessionContext()
@@ -126,10 +128,29 @@ export const ProfileCard = ({
               className="flex gap-3 justify-between items-end cursor-pointer"
               onClick={() => setIsCurrencySliderOpen(true)}
             >
-              <div className="text-4xl text-gradient-color">
-                <span className="font-semibold" translate="no">
-                  {formatTokenValue(aggregatedUsdValue ?? 0, selectedCurrency)}
-                </span>
+              <div className="flex items-center gap-2">
+                <div className="text-4xl text-gradient-color">
+                  <span className="font-semibold" translate="no">
+                    {formatTokenValue(
+                      aggregatedUsdValue ?? 0,
+                      selectedCurrency,
+                    )}
+                  </span>
+                </div>
+                {onRefresh && (
+                  <button
+                    type="button"
+                    aria-label="Refresh balances"
+                    disabled={isLoadingValue}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onRefresh()
+                    }}
+                    className="p-1.5 rounded-full text-[var(--text-secondary)] hover:opacity-80 disabled:opacity-50 transition-opacity cursor-pointer"
+                  >
+                    <Icon name="BsArrowRepeat" spin={isLoadingValue} />
+                  </button>
+                )}
               </div>
             </div>
 
