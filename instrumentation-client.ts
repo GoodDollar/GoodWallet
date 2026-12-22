@@ -6,6 +6,8 @@ import { subscribeKey } from "valtio/utils"
 
 import { config } from "./config"
 import {
+  discardPendingGoogleAnalytics,
+  flushPendingGoogleAnalytics,
   loadGoogleAnalytics,
   setGoogleAnalyticsDisabled,
 } from "./src/analytics/googleAnalytics"
@@ -85,7 +87,15 @@ const initGoogleAnalyticsIdempotent = (trackingState: TrackingState) => {
   const { measurementId } = config.googleAnalyticsConfig
   if (!measurementId) return
   setGoogleAnalyticsDisabled(measurementId, trackingState !== "allowed")
-  if (trackingState !== "allowed" || isGoogleAnalyticsInit) return
+  if (trackingState === "denied") {
+    discardPendingGoogleAnalytics()
+    return
+  }
+  if (trackingState !== "allowed") return
+  if (isGoogleAnalyticsInit) {
+    flushPendingGoogleAnalytics()
+    return
+  }
   isGoogleAnalyticsInit = true
   loadGoogleAnalytics(measurementId)
 }
