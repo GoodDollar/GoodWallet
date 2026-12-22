@@ -73,6 +73,7 @@ export const BubbleShieldDrawer = ({
     client,
     balance,
     isOnboarded,
+    isLoading: balancesLoading,
     error: balancesError,
   } = useSodaTokenBalance({
     chainId: token.chainId,
@@ -144,8 +145,16 @@ export const BubbleShieldDrawer = ({
     (balance
       ? balance.privateBalanceError !== undefined
       : balancesError !== undefined)
+  // Unlocked, and the private balance is still being read: wait for it so the amount can be checked.
+  const privateBalanceLoading =
+    mode === "unshield" && isOnboarded && balancesLoading
   const canSubmit =
-    !!client && !busy && amountUnits !== undefined && !exceeds && !needsUnlock
+    !!client &&
+    !busy &&
+    amountUnits !== undefined &&
+    !exceeds &&
+    !needsUnlock &&
+    !privateBalanceLoading
 
   /** Records a shield / unshield in Activity (persisted locally: indexers don't label these). */
   const recordActivity = (hash: Hex, units: bigint, kind: ShieldMode) => {
@@ -233,15 +242,14 @@ export const BubbleShieldDrawer = ({
     return run(t.unshield, `${t.unshield} ${formatted}`, async (toastId) => {
       // Saves the claim record as soon as the request is confirmed, and removes it once the payout has settled.
       const result = await unshieldWithRecovery(client, token, units, setStep)
-      // `failed` paid nothing and left the private balance as it was; every other outcome moved the amount out.
-      if (result.status !== "failed") {
-        recordActivity(
-          result.hash,
-          result.paidAmount !== null && result.paidAmount > 0n
-            ? result.paidAmount
-            : units,
-          "unshield",
-        )
+      // Only a payout is recorded, under the transaction that paid it (never the `unwrap` request): a `parked` or
+      // `timeout` request shows up once claimed, and `failed` paid nothing.
+      const payoutHash = result.claimHash ?? result.payoutHash
+      if (
+        (result.status === "success" || result.status === "claimed") &&
+        payoutHash
+      ) {
+        recordActivity(payoutHash, result.paidAmount ?? units, "unshield")
       }
       const finish = (
         message: string,
@@ -292,8 +300,12 @@ export const BubbleShieldDrawer = ({
       if (!client) return
       // Claims a parked payout; an entry the chain shows as already paid out or claimed is pruned instead.
       const outcome = await claimPendingUnwrap(client, token, entry, setStep)
-      switch (outcome) {
+      switch (outcome.status) {
         case "claimed":
+          // The saved record has no amount; an unreadable claim event leaves the row to the indexer.
+          if (outcome.paidAmount !== null) {
+            recordActivity(outcome.claimHash, outcome.paidAmount, "unshield")
+          }
           createToast({
             message: t.claimSuccess(displaySymbol),
             status: "success",
@@ -318,9 +330,9 @@ export const BubbleShieldDrawer = ({
     })
 
   /** Runs only from the removal confirmation, never from a single tap on a claim row. */
-  const onRemoveConfirmed = (unwrapRequestId: Hex) => {
+  const onRemoveConfirmed = (id: Hex) => {
     if (client) {
-      removePendingUnwrap(token.chainId, client.account, unwrapRequestId)
+      removePendingUnwrap(token.chainId, client.account, id)
     }
     setRemoving(undefined)
   }
@@ -331,7 +343,7 @@ export const BubbleShieldDrawer = ({
       : t.unshieldTitle(displaySymbol)
 
   return (
-    <Drawer open={open} onClose={busy ? () => {} : onClose}>
+    <Drawer open={open} onClose={onClose} dismissible={!busy}>
       <Box vertical gap="default">
         <Text style="20-600" align="center">
           {title}

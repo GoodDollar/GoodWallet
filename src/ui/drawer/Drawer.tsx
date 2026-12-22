@@ -10,11 +10,14 @@ export function Drawer({
   onClose,
   children,
   height,
+  dismissible = true,
 }: {
   open: boolean
   onClose: () => void
   children?: ReactNode
   height?: "half" | "full"
+  /** False while the content must stay open (e.g. a transaction is running): backdrop, Escape and drag do nothing. */
+  dismissible?: boolean
 }) {
   const {
     visible,
@@ -22,13 +25,13 @@ export function Drawer({
     backdropRef,
     onPointerDown,
     onAnimationEnd,
-    triggerClose,
-  } = useDrawerClose(open, onClose)
+    requestClose,
+  } = useDrawerClose(open, onClose, dismissible)
 
   if (!visible) return null
 
   return (
-    <div ref={backdropRef} className={styles.backdrop} onClick={triggerClose}>
+    <div ref={backdropRef} className={styles.backdrop} onClick={requestClose}>
       <div
         ref={panelRef}
         className={[styles.panel, height && styles[`height-${height}`]]

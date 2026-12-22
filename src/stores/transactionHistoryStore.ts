@@ -143,3 +143,15 @@ export const activityHistoryStore = proxy<ActivityHistoryStore>({
   refreshHistory: refreshHistory,
   addPropagatingTx: addPropagatingTx,
 })
+
+/**
+ * Forgets the history of the current account (logout, account switch) so none of its rows show for the next one.
+ * Refreshes still in flight for it are discarded, and the next refresh runs without waiting for the throttle.
+ */
+export const resetActivityHistory = () => {
+  refreshGeneration++
+  lastRefreshAllTimestamp = 0
+  internalTxs.clear()
+  activityHistoryStore.perChain.clear()
+  activityHistoryStore.isLoading = false
+}
