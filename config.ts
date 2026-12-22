@@ -19,7 +19,6 @@ import {
   XRP_TESTNET_CHAIN_ID,
 } from "@/chain/chain-ids"
 import type { INVITEABLE_CHAIN_ID } from "@/gooddollar/stores/inviteCodeStore"
-import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import type { TorusConfig } from "@/login/torus"
 
 const env = process.env.NODE_ENV
@@ -222,7 +221,6 @@ export const config = Object.freeze({
   env,
   includeTestnetTokens,
   playwrightTestMode,
-  bubblePrivacyEnabled: BUBBLE_PRIVACY_ENABLED,
   enabledLoginOptions,
   lifiConfig,
   alchemyConfig,

@@ -59,7 +59,7 @@ const transferLog = (
     to = RECIPIENT,
     address = TOKEN.confidential,
   }: { from?: Address; to?: Address; address?: Address } = {},
-): Log =>
+): Log<bigint, number, false> =>
   ({
     address,
     topics: encodeEventTopics({
@@ -74,7 +74,7 @@ const transferLog = (
     transactionHash: HASH,
     transactionIndex: 0,
     removed: false,
-  }) as unknown as Log
+  }) as unknown as Log<bigint, number, false>
 
 const makeReceipt = (
   overrides: Partial<TransactionReceipt> = {},
@@ -309,9 +309,9 @@ describe("confirmConfidentialTransfer", () => {
   })
 
   it.each([
-    ["the event amount decrypts to 0", HANDLE, async () => 0n],
+    ["the event amount decrypts to 0", HANDLE, async (): Promise<bigint> => 0n],
     // SodaClient.decryptHandle answers 0 for the zero handle without calling the proxy.
-    ["the event carries the zero handle", 0n, async () => 0n],
+    ["the event carries the zero handle", 0n, async (): Promise<bigint> => 0n],
   ] as const)("zero-move: rejects with NothingSentError when %s, and never reports done", async (_name, handle, decryptHandle) => {
     const { result, phases } = run(
       makeReceipt({ logs: [transferLog(handle)] }),

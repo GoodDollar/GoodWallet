@@ -82,7 +82,8 @@ export const useSodaBalances = (
     {
       refreshInterval: 60_000,
       dedupingInterval: 10_000,
-      keepPreviousData: true,
+      // No `keepPreviousData`: a new key means another account or key state, whose balances must never show the
+      // previous one's decrypted amounts.
       revalidateOnFocus: false,
     },
   )

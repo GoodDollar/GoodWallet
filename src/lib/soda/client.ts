@@ -182,6 +182,8 @@ export type UnshieldResult = {
    */
   status: "success" | "claimed" | "failed" | "parked" | "timeout"
   paidAmount: bigint | null
+  /** Transaction of the MPC callback that emitted `UnwrapFinalized` and paid out; null unless `success`. */
+  payoutHash: Hash | null
   claimHash?: Hash
   /** Set whenever the unwrap was requested on chain; needed to claim a `parked` (or late `timeout`) payout. */
   unwrapRequestId?: Hex
@@ -896,7 +898,8 @@ export class SodaClient {
     )
     notifyCaller(onBroadcast, { hash: broadcastHash })
     onStep?.({ key: "confirmUnshield" })
-    const receipt = await this.#confirm(broadcastHash)
+    // No nonce catch-up: it would hold back `onRequestSubmitted`; a later `claimUnwrapped` retries a stale nonce.
+    const receipt = await this.#confirm(broadcastHash, { waitForNonce: false })
     const hash = receipt.transactionHash
 
     const requested = parseEventLogs({
@@ -904,7 +907,9 @@ export class SodaClient {
       eventName: "UnwrapRequested",
       logs: receipt.logs,
     }).find((log) => isSameAddress(log.address, token.confidential))
-    if (!requested) return { hash, status: "timeout", paidAmount: null }
+    if (!requested) {
+      return { hash, status: "timeout", paidAmount: null, payoutHash: null }
+    }
     const { unwrapRequestId } = requested.args
     // Before the payout wait: from here on the payout can end up parked, and only this id can claim it.
     notifyCaller(onRequestSubmitted, { hash, unwrapRequestId })
@@ -929,6 +934,7 @@ export class SodaClient {
         hash,
         status: "claimed",
         paidAmount: settled.paidAmount,
+        payoutHash: null,
         claimHash,
         unwrapRequestId,
       }
@@ -1005,10 +1011,20 @@ export class SodaClient {
         ])
         if (finalized[0]) {
           const paid = finalized[0].args.cleartextAmount ?? 0n
-          return { status: paid > 0n ? "success" : "failed", paidAmount: paid }
+          return paid > 0n
+            ? {
+                status: "success",
+                paidAmount: paid,
+                payoutHash: finalized[0].transactionHash ?? null,
+              }
+            : { status: "failed", paidAmount: paid, payoutHash: null }
         }
         if (parked[0]) {
-          return { status: "parked", paidAmount: parked[0].args.amount ?? null }
+          return {
+            status: "parked",
+            paidAmount: parked[0].args.amount ?? null,
+            payoutHash: null,
+          }
         }
       } catch {
         // The unwrap is already on chain, so a failed poll is not a failed unshield. Load-balanced RPCs (forno) can
@@ -1016,7 +1032,7 @@ export class SodaClient {
       }
       await sleep(UNWRAP_POLL_INTERVAL_MS)
     }
-    return { status: "timeout", paidAmount: null }
+    return { status: "timeout", paidAmount: null, payoutHash: null }
   }
 
   // ---------------------------------------------------------------------------

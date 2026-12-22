@@ -917,8 +917,13 @@ describe("unshield", () => {
     chain.receiptLogs.unwrap = [requestedLog()]
   })
 
+  const PAYOUT_HASH = pad("0xfeed", { size: 32 })
+
   it("sends unwrap(account, account, amount, data) and returns success with the paid amount", async () => {
-    eventsFor([{ args: { cleartextAmount: 25n } }], [])
+    eventsFor(
+      [{ args: { cleartextAmount: 25n }, transactionHash: PAYOUT_HASH }],
+      [],
+    )
     const result = await makeClient().unshield(TOKEN, 25n)
 
     expect(sentKinds()).toEqual(["unwrap"])
@@ -935,8 +940,50 @@ describe("unshield", () => {
       hash: chain.sent[0].hash,
       status: "success",
       paidAmount: 25n,
+      payoutHash: PAYOUT_HASH,
       unwrapRequestId: REQUEST_ID,
     })
+  })
+
+  it("has no payout hash when the finalized log carries none", async () => {
+    eventsFor([{ args: { cleartextAmount: 25n } }], [])
+    const result = await makeClient().unshield(TOKEN, 25n)
+    expect(result).toMatchObject({ status: "success", payoutHash: null })
+  })
+
+  it("reports the broadcast before the confirmation completes, and does not wait for the nonce", async () => {
+    eventsFor([{ args: { cleartextAmount: 25n } }], [])
+    let releaseReceipt = () => {}
+    const receiptWait = mocks.publicClient.waitForTransactionReceipt
+    const realReceipt = receiptWait.getMockImplementation()
+    receiptWait.mockImplementationOnce(
+      (args) =>
+        new Promise((resolve) => {
+          releaseReceipt = () => resolve(realReceipt?.(args))
+        }),
+    )
+    const onBroadcast = vi.fn()
+    const onRequestSubmitted = vi.fn()
+    const promise = makeClient().unshield(TOKEN, 25n, {
+      onBroadcast,
+      onRequestSubmitted,
+    })
+
+    await flushUntil(() => onBroadcast.mock.calls.length > 0)
+    expect(onBroadcast).toHaveBeenCalledWith({ hash: chain.sent[0].hash })
+    expect(receiptWait).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: chain.sent[0].hash }),
+    )
+    expect(onRequestSubmitted).not.toHaveBeenCalled()
+
+    releaseReceipt()
+    await expect(promise).resolves.toMatchObject({ status: "success" })
+    expect(onRequestSubmitted).toHaveBeenCalledWith({
+      hash: chain.sent[0].hash,
+      unwrapRequestId: REQUEST_ID,
+    })
+    expect(mocks.publicClient.getTransactionCount).not.toHaveBeenCalled()
+    expect(mocks.ethersProvider.getTransactionCount).not.toHaveBeenCalled()
   })
 
   it("UnwrapFinalized with zero cleartext = failed", async () => {
@@ -944,6 +991,7 @@ describe("unshield", () => {
     const result = await makeClient().unshield(TOKEN, 25n)
     expect(result.status).toBe("failed")
     expect(result.paidAmount).toBe(0n)
+    expect(result.payoutHash).toBeNull()
     expect(result.unwrapRequestId).toBe(REQUEST_ID)
   })
 
@@ -957,6 +1005,7 @@ describe("unshield", () => {
       hash: chain.sent[0].hash,
       status: "claimed",
       paidAmount: 25n,
+      payoutHash: null,
       claimHash: chain.sent[1].hash,
       unwrapRequestId: REQUEST_ID,
     })
@@ -978,6 +1027,7 @@ describe("unshield", () => {
     expect(result).toMatchObject({
       status: "parked",
       paidAmount: 25n,
+      payoutHash: null,
       unwrapRequestId: REQUEST_ID,
     })
     expect(warn).toHaveBeenCalled()
@@ -993,6 +1043,7 @@ describe("unshield", () => {
       hash: chain.sent[0].hash,
       status: "timeout",
       paidAmount: null,
+      payoutHash: null,
     })
     expect(mocks.publicClient.getContractEvents).not.toHaveBeenCalled()
   })
@@ -1049,6 +1100,7 @@ describe("unshield", () => {
         hash: chain.sent[0].hash,
         status: "timeout",
         paidAmount: null,
+        payoutHash: null,
         unwrapRequestId: REQUEST_ID,
       })
     }, 30_000)
@@ -1095,6 +1147,46 @@ describe("nonce catch-up after confirmation", () => {
       ).toBeGreaterThanOrEqual(3)
       expect(sentKinds()).toEqual(["approve", "wrap"])
     } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("broadcast recovery", () => {
+  it("re-probes after a non-stale post-signing error and returns the live hash instead of signing again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const signed = "0x02f86c82a4ec0584" as Hex
+      vi.mocked(signer.signTransaction).mockResolvedValue(signed)
+      // The node accepted the transaction, but the follow-up read timed out.
+      mocks.sendTx.mockImplementationOnce(async (txSigner: EVMSigner) => {
+        await txSigner.signTransaction({})
+        throw new Error("request timed out")
+      })
+      // A lagging node does not see it on the first probe.
+      mocks.publicClient.getTransaction
+        .mockRejectedValueOnce(
+          Object.assign(new Error("not found"), {
+            name: "TransactionNotFoundError",
+          }),
+        )
+        .mockResolvedValue({ nonce: 5 })
+      const onBroadcast = vi.fn()
+
+      const promise = makeClient().unshield(TOKEN, 25n, { onBroadcast })
+      await flushUntil(
+        () => mocks.publicClient.getTransaction.mock.calls.length > 0,
+      )
+      expect(onBroadcast).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1_500)
+
+      await expect(promise).resolves.toMatchObject({ hash: keccak256(signed) })
+      expect(onBroadcast).toHaveBeenCalledWith({ hash: keccak256(signed) })
+      expect(mocks.publicClient.getTransaction).toHaveBeenCalledTimes(2)
+      expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
       vi.useRealTimers()
     }
   })

@@ -8,15 +8,16 @@ const resolveBubbleProxyUrl = () => {
   if (process.env.NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED !== "true" || !raw) {
     return undefined
   }
-  let protocol
+  let parsed
   try {
-    protocol = new URL(raw).protocol
+    parsed = new URL(raw)
   } catch {
     console.warn(
       "Bubble privacy disabled: BUBBLE_CELO_PROXY_URL is not a valid URL",
     )
     return undefined
   }
+  const { protocol } = parsed
   const allowed =
     protocol === "https:" ||
     (protocol === "http:" && process.env.NODE_ENV !== "production")
@@ -26,7 +27,7 @@ const resolveBubbleProxyUrl = () => {
     )
     return undefined
   }
-  return raw.replace(/\/+$/, "")
+  return parsed.origin + parsed.pathname.replace(/\/+$/, "")
 }
 const bubbleProxyUrl = resolveBubbleProxyUrl()
 

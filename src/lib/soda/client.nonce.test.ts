@@ -4,6 +4,7 @@ import { privateKeyToAccount } from "viem/accounts"
 import { describe, expect, it, vi } from "vitest"
 
 import {
+  BROADCAST_PROBE_DELAYS_MS,
   isAlreadyKnownError,
   isStaleNonceError,
   recoverBroadcastHash,
@@ -71,6 +72,8 @@ describe("isAlreadyKnownError", () => {
     new Error("replacement transaction underpriced"),
     new Error("insufficient funds for gas * price + value"),
     new Error("unknown account"),
+    new Error("unknown transaction"),
+    { code: -32000, message: "Unknown transaction hash" },
     null,
     undefined,
   ])("ignores %o", (error) => {
@@ -150,6 +153,44 @@ describe("recoverBroadcastHash", () => {
         throw new Error("HTTP request failed")
       }),
     ).resolves.toBeUndefined()
+  })
+
+  it("re-probes with a backoff after a non-stale error until the node sees the transaction", async () => {
+    const wait = vi.fn(async (_ms: number) => {})
+    const isKnown = vi
+      .fn<(hash: Hash) => Promise<boolean>>()
+      .mockRejectedValueOnce(new Error("HTTP request failed"))
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true)
+    await expect(
+      recoverBroadcastHash(SIGNED_TX, new Error("request timed out"), isKnown, {
+        wait,
+      }),
+    ).resolves.toBe(hash)
+    expect(isKnown).toHaveBeenCalledTimes(3)
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual(
+      BROADCAST_PROBE_DELAYS_MS.filter((ms) => ms > 0),
+    )
+  })
+
+  it("gives up after the last backoff probe", async () => {
+    const isKnown = vi.fn(async () => false)
+    await expect(
+      recoverBroadcastHash(SIGNED_TX, new Error("request timed out"), isKnown, {
+        wait: noWait,
+      }),
+    ).resolves.toBeUndefined()
+    expect(isKnown).toHaveBeenCalledTimes(BROADCAST_PROBE_DELAYS_MS.length)
+  })
+
+  it("probes once, without waiting, after a stale-nonce error", async () => {
+    const wait = vi.fn(async (_ms: number) => {})
+    const isKnown = vi.fn(async () => false)
+    await recoverBroadcastHash(SIGNED_TX, new Error("nonce too low"), isKnown, {
+      wait,
+    })
+    expect(isKnown).toHaveBeenCalledTimes(1)
+    expect(wait).not.toHaveBeenCalled()
   })
 
   it("recovers nothing when the attempt failed before signing", async () => {

@@ -27,7 +27,7 @@ const STALE_NONCE_PATTERNS = [
 /** The node already has this exact signed transaction (geth / op-geth / erigon, Nethermind, Besu, OpenEthereum). */
 const ALREADY_KNOWN_PATTERNS = [
   /already ?known/i,
-  /known transaction/i,
+  /\bknown transaction/i,
   /already imported/i,
 ]
 
@@ -69,12 +69,17 @@ export const isAlreadyKnownError = (error: unknown): boolean =>
 export const signedTransactionHash = (signedTx: Hex): Hash =>
   keccak256(signedTx)
 
+/** Waits before each lookup of a signed transaction after a broadcast error that is not a stale nonce. */
+export const BROADCAST_PROBE_DELAYS_MS = [0, 1_500, 3_000] as const
+
 /**
  * After a failed broadcast: the hash of `signedTx` when that transaction is live anyway, else `undefined`.
  *
  * - The node answered "already known": it holds these exact bytes.
  * - `isKnown(hash)` finds it, pending or mined. This covers an error raised after the node accepted the transaction
- *   (a failed follow-up read, a gateway that delivered the request twice and reports the second delivery).
+ *   (a failed follow-up read, a gateway that delivered the request twice and reports the second delivery). A
+ *   load-balanced RPC may not see the transaction yet, so the lookup is repeated after each of `delaysMs`; after a
+ *   stale-nonce error it runs once (`retryOnStaleNonce` already waited, and the node rejected the bytes).
  *
  * `undefined` when nothing was signed in the attempt, or the node does not know the hash (a failed lookup counts as
  * "not known").
@@ -83,15 +88,26 @@ export const recoverBroadcastHash = async (
   signedTx: Hex | undefined,
   error: unknown,
   isKnown: (hash: Hash) => Promise<boolean>,
+  {
+    delaysMs = BROADCAST_PROBE_DELAYS_MS,
+    wait = sleep,
+  }: {
+    delaysMs?: readonly number[]
+    wait?: (ms: number) => Promise<unknown>
+  } = {},
 ): Promise<Hash | undefined> => {
   if (!signedTx) return undefined
   const hash = signedTransactionHash(signedTx)
   if (isAlreadyKnownError(error)) return hash
-  try {
-    return (await isKnown(hash)) ? hash : undefined
-  } catch {
-    return undefined
+  for (const delay of isStaleNonceError(error) ? [0] : delaysMs) {
+    if (delay > 0) await wait(delay)
+    try {
+      if (await isKnown(hash)) return hash
+    } catch {
+      // A failed lookup counts as "not known"; the next probe may reach a healthier node.
+    }
   }
+  return undefined
 }
 
 /** Waits before each re-broadcast after a stale-nonce error: one entry per retry. */
