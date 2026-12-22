@@ -14333,14 +14333,14 @@ __metadata:
   linkType: hard
 
 "valibot@npm:^1.2.0":
-  version: 1.4.1
-  resolution: "valibot@npm:1.4.1"
+  version: 1.6.0
+  resolution: "valibot@npm:1.6.0"
   peerDependencies:
     typescript: ">=5"
   peerDependenciesMeta:
     typescript:
       optional: true
-  checksum: 10c0/8a492d9c6d21032abea4fa29eafa355e5c31f1df6a3ba4b207abf20433c00b66b30884f60b225c3348113a327f20bb19e01e9b7771663e462cf94398ff39d233
+  checksum: 10c0/2b20c7a955c10c95b4b821b03788889c649ce01e8d8f0b416c76a4f3e8a39e8ffc15654b8519156403c410206ebf906d5c8b1f8da7c75628cbe6af8df1b5794d
   languageName: node
   linkType: hard
 
