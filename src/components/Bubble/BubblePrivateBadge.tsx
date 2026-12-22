@@ -67,7 +67,10 @@ const PrivateBadge = ({ token, symbol }: BubblePrivateBadgeProps) => {
             >
               <Icon name="BsShieldLock" />
               {privateBalance == null
-                ? "…"
+                ? // Unknown is not zero: still loading, or the read failed (then say so instead of "…" forever).
+                  balance?.privateBalanceError !== undefined
+                  ? t.privateBalanceUnavailable
+                  : "…"
                 : t.includesPrivate(
                     formatTokenAmount(
                       formatUnits(privateBalance, token.underlyingDecimals),

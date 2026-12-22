@@ -14,10 +14,14 @@ import { useTokenBalances } from "@/hooks/useTokenBalances"
 import type { BubbleStep } from "@/lib/soda/client"
 import { type BubbleToken, getBubbleNetwork } from "@/lib/soda/config"
 import {
-  addPendingUnwrap,
+  type PendingUnwrap,
   removePendingUnwrap,
   usePendingUnwraps,
 } from "@/lib/soda/pendingUnwraps"
+import {
+  claimPendingUnwrap,
+  unshieldWithRecovery,
+} from "@/lib/soda/unshieldRecovery"
 import {
   refreshSodaBalances,
   useSodaTokenBalance,
@@ -27,6 +31,7 @@ import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 import { useTranslation } from "@/translations"
 
 import styles from "./Bubble.module.css"
+import { BubblePendingClaims } from "./BubblePendingClaims"
 import { BubbleUnlockError } from "./BubbleUnlockButton"
 import { describeBubbleStep } from "./bubbleSteps"
 import { useBubbleUnlock } from "./useBubbleUnlock"
@@ -64,7 +69,12 @@ export const BubbleShieldDrawer = ({
   const nativeSymbol = getBubbleNetwork(token.chainId)?.nativeSymbol ?? ""
   const displaySymbol = symbol ?? token.underlyingSymbol
   const { mutateBalancesForChain } = useTokenBalances()
-  const { client, balance, isOnboarded } = useSodaTokenBalance({
+  const {
+    client,
+    balance,
+    isOnboarded,
+    error: balancesError,
+  } = useSodaTokenBalance({
     chainId: token.chainId,
     address: token.underlying,
   })
@@ -79,11 +89,14 @@ export const BubbleShieldDrawer = ({
   const [amount, setAmount] = useState("")
   const [step, setStep] = useState<BubbleStep>()
   const [busy, setBusy] = useState(false)
+  /** The saved claim whose "remove it?" confirmation is open. */
+  const [removing, setRemoving] = useState<Hex>()
 
   useEffect(() => {
     if (open) {
       setMode(initialMode)
       setAmount("")
+      setRemoving(undefined)
     }
   }, [open, initialMode])
 
@@ -92,6 +105,7 @@ export const BubbleShieldDrawer = ({
   if (amountToken !== token.confidential) {
     setAmountToken(token.confidential)
     setAmount("")
+    setRemoving(undefined)
   }
 
   const pickerOptions =
@@ -122,6 +136,14 @@ export const BubbleShieldDrawer = ({
     available !== undefined &&
     amountUnits > available
   const needsUnlock = mode === "unshield" && !isOnboarded
+  // Unlocked, but the private balance is unknown (never zero) because it could not be read. Unshielding stays
+  // possible, it needs no balance read and is the way out of the private balance, but the amount is unchecked.
+  const privateBalanceUnreadable =
+    mode === "unshield" &&
+    isOnboarded &&
+    (balance
+      ? balance.privateBalanceError !== undefined
+      : balancesError !== undefined)
   const canSubmit =
     !!client && !busy && amountUnits !== undefined && !exceeds && !needsUnlock
 
@@ -209,7 +231,8 @@ export const BubbleShieldDrawer = ({
     }
 
     return run(t.unshield, `${t.unshield} ${formatted}`, async (toastId) => {
-      const result = await client.unshield(token, units, setStep)
+      // Saves the claim record as soon as the request is confirmed, and removes it once the payout has settled.
+      const result = await unshieldWithRecovery(client, token, units, setStep)
       // `failed` paid nothing and left the private balance as it was; every other outcome moved the amount out.
       if (result.status !== "failed") {
         recordActivity(
@@ -232,14 +255,6 @@ export const BubbleShieldDrawer = ({
           autoClose: status !== "error",
         })
       }
-      const remember = (unwrapRequestId: Hex) =>
-        addPendingUnwrap(token.chainId, client.account, {
-          confidential: token.confidential,
-          unwrapRequestId,
-          hash: result.hash,
-          createdAt: Date.now(),
-        })
-
       switch (result.status) {
         case "success":
         case "claimed": {
@@ -256,11 +271,9 @@ export const BubbleShieldDrawer = ({
           break
         }
         case "parked":
-          if (result.unwrapRequestId) remember(result.unwrapRequestId)
           finish(t.unshieldParked, "pending")
           break
         case "timeout":
-          if (result.unwrapRequestId) remember(result.unwrapRequestId)
           finish(t.unshieldPending, "pending")
           setAmount("")
           break
@@ -274,25 +287,43 @@ export const BubbleShieldDrawer = ({
     })
   }
 
-  const onClaim = (unwrapRequestId: Hex) =>
+  const onClaim = (entry: PendingUnwrap) =>
     run(t.claim, undefined, async () => {
       if (!client) return
-      if (!(await client.canClaimUnwrapped(token, unwrapRequestId))) {
-        createToast({
-          message: t.claimNotReady,
-          status: "error",
-          autoClose: true,
-        })
-        return
+      // Claims a parked payout; an entry the chain shows as already paid out or claimed is pruned instead.
+      const outcome = await claimPendingUnwrap(client, token, entry, setStep)
+      switch (outcome) {
+        case "claimed":
+          createToast({
+            message: t.claimSuccess(displaySymbol),
+            status: "success",
+            autoClose: true,
+          })
+          break
+        case "settled":
+          createToast({
+            message: t.claimSettled,
+            status: "success",
+            autoClose: true,
+          })
+          break
+        case "notReady":
+          createToast({
+            message: t.claimNotReady,
+            status: "error",
+            autoClose: true,
+          })
+          break
       }
-      await client.claimUnwrapped(token, unwrapRequestId, setStep)
-      removePendingUnwrap(token.chainId, client.account, unwrapRequestId)
-      createToast({
-        message: t.claimSuccess(displaySymbol),
-        status: "success",
-        autoClose: true,
-      })
     })
+
+  /** Runs only from the removal confirmation, never from a single tap on a claim row. */
+  const onRemoveConfirmed = (unwrapRequestId: Hex) => {
+    if (client) {
+      removePendingUnwrap(token.chainId, client.account, unwrapRequestId)
+    }
+    setRemoving(undefined)
+  }
 
   const title =
     mode === "shield"
@@ -407,6 +438,12 @@ export const BubbleShieldDrawer = ({
               </Text>
             )}
 
+            {privateBalanceUnreadable && (
+              <Text style="12-400" color="warning">
+                {t.privateBalanceUnreadable}
+              </Text>
+            )}
+
             <Button
               variant="solid"
               full
@@ -425,52 +462,16 @@ export const BubbleShieldDrawer = ({
           </Text>
         )}
 
-        {pending.length > 0 && (
-          <div className={styles.notice}>
-            <Icon name="BsInfoCircleFill" />
-            <Box vertical gap="small">
-              <Text style="12-600">{t.pendingClaims(pending.length)}</Text>
-              {pending.map((p) => (
-                <div key={p.unwrapRequestId} className={styles.pendingItem}>
-                  <a
-                    href={client?.explorerTxUrl(p.hash)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.linkButton}
-                  >
-                    {`${p.hash.slice(0, 8)}…${p.hash.slice(-6)}`}
-                  </a>
-                  <Box width="content" gap="small">
-                    <button
-                      type="button"
-                      className={styles.linkButton}
-                      disabled={busy}
-                      onClick={() => onClaim(p.unwrapRequestId)}
-                    >
-                      {t.claim}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.linkButton}
-                      aria-label={t.cancel}
-                      disabled={busy}
-                      onClick={() =>
-                        client &&
-                        removePendingUnwrap(
-                          token.chainId,
-                          client.account,
-                          p.unwrapRequestId,
-                        )
-                      }
-                    >
-                      <Icon name="BsXCircle" />
-                    </button>
-                  </Box>
-                </div>
-              ))}
-            </Box>
-          </div>
-        )}
+        <BubblePendingClaims
+          pending={pending}
+          removing={removing}
+          disabled={busy}
+          explorerTxUrl={(hash) => client?.explorerTxUrl(hash)}
+          onClaim={onClaim}
+          onRemoveRequest={setRemoving}
+          onRemoveConfirm={onRemoveConfirmed}
+          onRemoveCancel={() => setRemoving(undefined)}
+        />
 
         <Text style="12-400" color="text-tertiary" align="center">
           {t.poweredBy}

@@ -1,6 +1,6 @@
 /**
- * The Celo ERC-20s that Bubble wraps (USDC, USD₮, WETH, WBTC) are listed only while Bubble privacy is enabled, so the
- * token list is unchanged for everyone else.
+ * The Celo ERC-20s that Bubble wraps (USDC, USD₮, WETH, WBTC) are listed only while Bubble privacy is enabled (the flag
+ * plus a configured proxy, see src/lib/soda/flags.ts), so the token list is unchanged for everyone else.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -28,9 +28,18 @@ const BUBBLE_UNDERLYINGS = [
 ]
 const CUSD = "0x765DE816845861e75A25fCA122bb6898B8B1282a"
 
-const loadCeloTokens = async (flag: string | undefined) => {
+const PROXY_HOST = "proxy.bubble.sodalabs.xyz"
+
+/** `proxy.keyEnvironment` is what next.config.mjs exposes for the configured proxy; pass it to model a missing one. */
+const loadCeloTokens = async (
+  flag: string | undefined,
+  proxy: { keyEnvironment: string | undefined } = {
+    keyEnvironment: PROXY_HOST,
+  },
+) => {
   vi.resetModules()
   vi.stubEnv("NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED", flag)
+  vi.stubEnv("NEXT_PUBLIC_BUBBLE_KEY_ENV", proxy.keyEnvironment)
   const { FALLBACK_TOKENS } = await import("./fallbackTokens")
   const celo = FALLBACK_TOKENS.get(CELO_CHAIN_ID)
   if (!celo) throw new Error("no Celo fallback tokens")
@@ -54,7 +63,18 @@ describe("Celo fallback tokens", () => {
     }
   })
 
-  it("lists the Bubble underlyings when the flag is on", async () => {
+  it.each([
+    undefined,
+    "",
+  ])("leaves out the Bubble underlyings when the flag is on but the proxy key environment is %j", async (keyEnvironment) => {
+    const celo = await loadCeloTokens("true", { keyEnvironment })
+    expect(celo.get(CUSD)?.symbol).toBe("cUSD")
+    for (const address of BUBBLE_UNDERLYINGS) {
+      expect(celo.get(address)).toBeUndefined()
+    }
+  })
+
+  it("lists the Bubble underlyings when the flag is on and the proxy is configured", async () => {
     const celo = await loadCeloTokens("true")
     expect(
       BUBBLE_UNDERLYINGS.map((address) => celo.get(address)?.symbol),

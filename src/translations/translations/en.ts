@@ -178,6 +178,9 @@ const en: TypedTranslations = {
     exceedsPrivateBalance: "Amount exceeds your private balance",
     poweredBy: "Bubble by Soda Labs",
     includesPrivate: (amount) => `incl. ${amount} private`,
+    privateBalanceUnavailable: "Private balance unavailable",
+    privateBalanceUnreadable:
+      "Your private balance could not be read right now, so the amount cannot be checked against it.",
     shieldUnshield: "Shield / Unshield",
     pendingClaims: (count) =>
       count === 1
@@ -187,6 +190,13 @@ const en: TypedTranslations = {
     claimSuccess: (symbol) => `Claimed your ${symbol}`,
     claimNotReady:
       "Not claimable yet. It may still be being released; try again shortly.",
+    claimSettled:
+      "Nothing left to claim: this unshield is already settled. It was removed from the list.",
+    claimRemove: "Remove from the list",
+    claimRemoveTitle: "Remove this claim from the list?",
+    claimRemoveWarning:
+      "GoodWallet will no longer show a Claim button for this unshield. Unclaimed tokens are not lost: they stay claimable on-chain, but not from GoodWallet.",
+    claimRemoveConfirm: "Remove",
     unshieldParked:
       "Your unshield is waiting to be claimed. Claim it from the Shield / Unshield panel.",
     manage: "Manage private balance",

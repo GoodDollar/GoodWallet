@@ -13,6 +13,7 @@ export const CONFIDENTIAL_TOKEN_ABI = parseAbi([
   "event UnwrapRequested(address indexed receiver, bytes32 indexed unwrapRequestId, bytes32 amount)",
   "event UnwrapFinalized(address indexed receiver, bytes32 indexed unwrapRequestId, bytes32 encryptedAmount, uint256 cleartextAmount)",
   "event UnwrapParked(address indexed receiver, bytes32 indexed unwrapRequestId, address indexed holder, uint256 amount)",
+  "event UnwrapClaimed(address indexed receiver, bytes32 indexed unwrapRequestId, uint256 amount)",
 ])
 
 /** Bubble's on-chain access list (GCACL): which accounts may have an encrypted handle re-encrypted to their key. */

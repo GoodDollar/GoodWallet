@@ -354,11 +354,24 @@ export type BubbleTranslations = {
   poweredBy: string
   /** Under a token's total balance: how much of it is private (e.g. "incl. 50 G$ private"). */
   includesPrivate: (amount: string) => string
+  /** In place of the private amount when the account is unlocked but the balance could not be read right now. */
+  privateBalanceUnavailable: string
+  /** Unshield panel, same case: the entered amount cannot be checked against the private balance. */
+  privateBalanceUnreadable: string
   shieldUnshield: string
   pendingClaims: (count: number) => string
   claim: string
   claimSuccess: (symbol: string) => string
   claimNotReady: string
+  /** After "Claim" found the unshield already paid out or claimed: the stale entry was removed from the list. */
+  claimSettled: string
+  /** Accessible label of the button that removes a saved claim from the list (asks for confirmation first). */
+  claimRemove: string
+  /** Confirmation shown before a saved claim is removed from the list. */
+  claimRemoveTitle: string
+  /** What removing does: GoodWallet stops offering "Claim" for it; the tokens stay claimable on-chain. */
+  claimRemoveWarning: string
+  claimRemoveConfirm: string
   unshieldParked: string
   /** "Manage private balance" entry point (opens the Shield / Unshield drawer). */
   manage: string

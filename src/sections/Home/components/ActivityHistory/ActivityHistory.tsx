@@ -23,11 +23,10 @@ import {
 } from "@/stores/localActivity"
 import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 
-import { ActivityHistoryItem } from "./ActivityHistoryItem"
+import type { ActivityHistoryItem } from "./ActivityHistoryItem"
 import { SliderItem } from "./ActivityHistorySliderItem"
+import { ActivityList } from "./ActivityList"
 import { ChainSelectorSliderRow } from "./ChainSelectorSliderRow"
-
-const noop = () => {}
 
 export const ActivityHistory = () => {
   const [selectedChainId, setSelectedChainId] = useState<number | null>(null)
@@ -167,24 +166,6 @@ export const ActivityHistory = () => {
     ]
   }, [normalizedTransactions])
 
-  const ActivityList = () => {
-    return (
-      <div>
-        {normalizedTransactionFilteredBySelectedChain.map((item, index) => (
-          <ActivityHistoryItem
-            key={index}
-            historyItem={item}
-            onClick={
-              // A private entry restored from this device has no amount (never stored): nothing to detail.
-              item.isPrivate && !item.amount ? noop : onExpandItem(item)
-            }
-            renderingAllTokens={selectedChainId == null}
-          />
-        ))}
-      </div>
-    )
-  }
-
   return (
     <div className="h-full">
       <div className="flex py-2">
@@ -206,7 +187,11 @@ export const ActivityHistory = () => {
           <LoadingSpinner />
         </div>
       ) : normalizedTransactionFilteredBySelectedChain.length > 0 ? (
-        <ActivityList />
+        <ActivityList
+          items={normalizedTransactionFilteredBySelectedChain}
+          onExpandItem={onExpandItem}
+          renderingAllTokens={selectedChainId == null}
+        />
       ) : (
         <div className="flex flex-col items-center justify-center min-h-[300px] gap-4 mt-[5%] filter grayscale">
           <Image src={Slide3} alt="" width={64} height={64} />
