@@ -284,15 +284,37 @@ export const setupListeners = (
 
     try {
       const { signer, isActive } = getSignerScope()
+      // The SDK drops an expired request from its pending list without
+      // disconnecting the topic, so the topic checks alone cannot detect expiry.
+      const isRequestPending = () =>
+        walletConnectInstance
+          .getPendingSessionRequests()
+          .some(
+            (pendingRequest) =>
+              pendingRequest.id === requestEvent.id &&
+              pendingRequest.topic === topic,
+          )
       const isRequestActive = () => {
         if (!isActive()) return false
         const session = walletConnectInstance.getActiveSessions()[topic]
-        return !!session && isSessionCompatibleWithSigner(session, signer)
+        return (
+          !!session &&
+          isSessionCompatibleWithSigner(session, signer) &&
+          isRequestPending()
+        )
       }
       const assertRequestActive = () => {
+        if (!isRequestPending()) {
+          throw new Error("The WalletConnect request expired")
+        }
         if (!isRequestActive()) {
           throw new Error(getSdkError("USER_DISCONNECTED").message)
         }
+      }
+      // An already-expired request is stale: no prompt, and nothing to respond to.
+      if (!isRequestPending()) {
+        responseStatus = "error"
+        return
       }
       assertRequestActive()
       const type = getSupportedMethods(signer).get(request.method)

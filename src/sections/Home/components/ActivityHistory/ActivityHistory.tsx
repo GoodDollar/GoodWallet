@@ -31,12 +31,16 @@ export const ActivityHistory = () => {
   const [isChainSelectorOpen, setIsChainSelectorOpen] = useState(false)
   // Only the row identity is stored; the drawer item is resolved from the live
   // history so an open drawer reflects status changes (e.g. unconfirmed -> mined).
-  // A tx hash alone is not unique: one tx can yield several token/native rows.
+  // A tx hash alone is not unique: one tx can yield several transfer rows, even
+  // of the same token, so the transfer endpoints and amount are part of the identity.
   const [expandedTx, setExpandedTx] = useState<{
     chainId: number
     txHash: string
     tokenAddress: string
     direction: ActivityHistoryItem["direction"]
+    from: string
+    to: string
+    amount: string
   }>()
   const { isLoading, refreshHistory } = useSnapshot(activityHistoryStore)
   const perChain = useSnapshot(activityHistoryStore).perChain
@@ -55,6 +59,9 @@ export const ActivityHistory = () => {
         txHash: item.txHash,
         tokenAddress: item.tokenAddress,
         direction: item.direction,
+        from: item.from,
+        to: item.to,
+        amount: item.amount,
       })
       captureEvent({
         type: AnalyticsEventTypes.ActivityHistoryExpand,
@@ -154,7 +161,10 @@ export const ActivityHistory = () => {
           tx.chainId === expandedTx.chainId &&
           tx.txHash.toLowerCase() === expandedTx.txHash.toLowerCase() &&
           tx.tokenAddress === expandedTx.tokenAddress &&
-          tx.direction === expandedTx.direction,
+          tx.direction === expandedTx.direction &&
+          tx.from === expandedTx.from &&
+          tx.to === expandedTx.to &&
+          tx.amount === expandedTx.amount,
       ),
     [expandedTx, normalizedTransactions],
   )

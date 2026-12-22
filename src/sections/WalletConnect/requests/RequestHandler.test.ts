@@ -89,6 +89,9 @@ type MockWalletKit = {
   approveSession: ReturnType<typeof vi.fn>
   respondSessionRequest: ReturnType<typeof vi.fn>
   getActiveSessions: ReturnType<typeof vi.fn<() => Record<string, unknown>>>
+  getPendingSessionRequests: ReturnType<
+    typeof vi.fn<() => { id: number; topic: string }[]>
+  >
   engine: {
     signClient: {
       formatAuthMessage: ReturnType<typeof vi.fn>
@@ -106,21 +109,32 @@ describe("RequestHandler - Session Proposal", () => {
   let listeners: Record<string, (arg: unknown) => Promise<void>>
   let mockWalletKit: MockWalletKit
   let mockSigner: ISigner
+  let pendingSessionRequests: { id: number; topic: string }[]
 
   beforeEach(() => {
     vi.resetAllMocks()
     clearPendingLogoutCleanup()
     listeners = {}
+    // The SDK keeps a session request pending until it is answered or expires.
+    pendingSessionRequests = []
 
     mockWalletKit = {
       on: vi.fn((event: string, handler: (arg: unknown) => Promise<void>) => {
-        listeners[event] = handler
+        listeners[event] =
+          event === "session_request"
+            ? async (arg) => {
+                const { id, topic } = arg as { id: number; topic: string }
+                pendingSessionRequests.push({ id, topic })
+                return handler(arg)
+              }
+            : handler
       }),
       removeListener: vi.fn(),
       rejectSession: mockRejectSession,
       approveSession: mockApproveSession,
       respondSessionRequest: mockRespondSessionRequest,
       getActiveSessions: vi.fn(() => ({})),
+      getPendingSessionRequests: vi.fn(() => pendingSessionRequests),
       engine: {
         signClient: {
           formatAuthMessage: vi.fn(() => "Test authentication message"),
@@ -512,6 +526,31 @@ describe("RequestHandler - Session Proposal", () => {
         }),
       }),
     })
+  })
+
+  it("ignores a request that already expired before the prompt", async () => {
+    const request = signingRequest("personal_sign", mockSigner.EVM.address)
+    mockWalletKit.getPendingSessionRequests.mockReturnValue([])
+
+    await listeners.session_request(request)
+
+    expect(mockOpenDialog).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "sessionRequest" }),
+    )
+    expect(mockSigner.EVM.signMessage).not.toHaveBeenCalled()
+    expect(mockRespondSessionRequest).not.toHaveBeenCalled()
+  })
+
+  it("does not dispatch a request that expires while the prompt is open", async () => {
+    const request = signingRequest("personal_sign", mockSigner.EVM.address)
+    mockOpenDialog.mockImplementationOnce(async () => {
+      mockWalletKit.getPendingSessionRequests.mockReturnValue([])
+      return "accepted"
+    })
+
+    await listeners.session_request(request)
+
+    expect(mockSigner.EVM.signMessage).not.toHaveBeenCalled()
   })
 
   it("passes topic authorization through to the external signer for deferred work", async () => {
