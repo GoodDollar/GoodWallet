@@ -342,7 +342,9 @@ const en: TypedTranslations = {
       // Step 2: Review
       reviewTitle: "Review private send",
       privacyOn: "Privacy: ON",
-      detailsHidden: "Details hidden on-chain",
+      detailsHidden: "Amount encrypted on-chain",
+      shieldVisibleNote: (amount) =>
+        `Shielding ${amount} first is a public transaction: that amount is visible on-chain. The private transfer that follows is not.`,
       stepsBadge: (count) => (count === 1 ? "1 step" : `${count} steps`),
       oneStepNote:
         "Only 1 step when your private balance already covers the amount",
@@ -384,6 +386,7 @@ const en: TypedTranslations = {
       statusInProgress: "In progress",
       statusFailed: "Failed",
       failedTitle: "Private send didn't go through",
+      stillConfirmingTitle: "Still confirming",
       nothingSentError:
         "Nothing was sent: your private balance did not cover this amount. Retry to send it again.",
       replacedError:

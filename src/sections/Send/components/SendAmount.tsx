@@ -10,7 +10,6 @@ import {
 } from "@/components/Utils/tokenFormat"
 import { isAmountSafe, parseAmount } from "@/ethers-utils"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
-import { findBubbleToken } from "@/lib/soda/config"
 import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSodaBalances } from "@/lib/soda/useSodaBalances"
 import { TokensDrawer } from "@/sections/Swap/components/TokensDrawer/TokensDrawer"
@@ -32,6 +31,7 @@ import {
   useSelectedTokens,
 } from "../hooks/transaction"
 import styles from "../SendView.module.css"
+import { sendableBubbleToken } from "../utils/privateSendUx"
 import { PrivateBalances } from "./PrivateSend/PrivateBalances"
 
 export const SendAmount = (props: { inert?: boolean }) => {
@@ -47,8 +47,8 @@ export const SendAmount = (props: { inert?: boolean }) => {
     BUBBLE_PRIVACY_ENABLED && !props.inert,
   )
   const includePrivatelyHeldToken = useCallback(
-    (token: { chainId: number; address: string }) => {
-      const bubbleToken = findBubbleToken(token.chainId, token.address)
+    (token: { chainId: number; address: string; decimals: number }) => {
+      const bubbleToken = sendableBubbleToken(token)
       if (!bubbleToken) return false
       const privateBalance = sodaBalances?.get(
         bubbleToken.underlying.toLowerCase(),

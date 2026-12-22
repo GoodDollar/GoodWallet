@@ -16,7 +16,6 @@ export type SharedTransactionRecord = {
   /** The `GCACL.permit` transaction (absent when the viewer already had access). */
   permitTxHash?: string
   alreadyPermitted?: boolean
-  note?: string
   /** Milliseconds since epoch. */
   createdAt: number
 }
@@ -35,8 +34,7 @@ const isRecord = (value: unknown): value is SharedTransactionRecord => {
     typeof record.tokenSymbol === "string" &&
     typeof record.createdAt === "number" &&
     (record.permitTxHash === undefined ||
-      typeof record.permitTxHash === "string") &&
-    (record.note === undefined || typeof record.note === "string")
+      typeof record.permitTxHash === "string")
   )
 }
 
@@ -51,7 +49,6 @@ const pickRecord = (
     permitTxHash: record.permitTxHash,
   }),
   ...(record.alreadyPermitted && { alreadyPermitted: true }),
-  ...(record.note !== undefined && { note: record.note }),
   createdAt: record.createdAt,
 })
 

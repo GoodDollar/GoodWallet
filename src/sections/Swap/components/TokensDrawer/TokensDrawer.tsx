@@ -46,7 +46,7 @@ interface TokensDrawerProps {
   selectedToken?: Token
   defaultChainId?: number
   /** Also list these tokens under "onlyTokensWithBalance" (e.g. tokens held only in a private Bubble balance). */
-  includeToken?: (token: TokenIdentifier) => boolean
+  includeToken?: (token: Token) => boolean
 }
 
 // ─────────────────────────────────────────────────────────────

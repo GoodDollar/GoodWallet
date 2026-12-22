@@ -500,6 +500,8 @@ export type PrivateSendTranslations = PrivateSendStepCopy & {
   reviewTitle: string
   privacyOn: string
   detailsHidden: string
+  /** Auto-shield disclosure: the shielded part of the amount is public. */
+  shieldVisibleNote: (amount: string) => string
   stepsBadge: (count: number) => string
   oneStepNote: string
   approvalNote: (symbol: string) => string
@@ -528,6 +530,8 @@ export type PrivateSendTranslations = PrivateSendStepCopy & {
   /** Short right-side badge of a failed step. */
   statusFailed: string
   failedTitle: string
+  /** The transfer was broadcast but did not confirm in time: it may still go through. */
+  stillConfirmingTitle: string
   /** The transfer confirmed and moved zero: the private balance did not cover it. */
   nothingSentError: string
   /** Another transaction took the transfer's place before it confirmed, so it never ran. */

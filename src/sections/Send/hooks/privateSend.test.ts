@@ -163,6 +163,7 @@ const broadcastThenTimeOut = async () => {
   await sendThenSettle(Promise.reject(confirmationTimeout()))
   expect(privateFlow.hashes.confidentialTransfer).toBe(TX_HASH)
   expect(privateFlow.error).toBe(en.bubble.txErrors.confirmationTimeout)
+  expect(privateFlow.confirmationPending).toBe(true)
   expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1)
   expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
   mocks.captureEvent.mockClear()
@@ -172,10 +173,11 @@ const capturedPayloads = () =>
   mocks.captureEvent.mock.calls.map(([event]) => event as object)
 
 beforeEach(() => {
+  // Reset the flow first: abandoning the previous test's flow may clear the form, which no test should see.
+  abandonPrivateFlow()
   vi.resetAllMocks()
   vi.spyOn(console, "error").mockImplementation(() => {})
   vi.spyOn(console, "warn").mockImplementation(() => {})
-  abandonPrivateFlow()
 })
 
 describe("private send analytics", () => {
@@ -302,6 +304,16 @@ describe("private send: what the confirmed transfer did", () => {
     expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
   })
 
+  it("shows the receipt as unverified when the amount read back is not the amount sent", async () => {
+    await sendThenSettle(
+      Promise.resolve({ ...moved(), sentAmount: 1_000_000_000_000_000_000n }),
+    )
+
+    expect(privateFlow.stage).toBe("receipt")
+    expect(privateFlow.amountVerified).toBe(false)
+    expect(privateFlow.error).toBeUndefined()
+  })
+
   it("shows the receipt as unverified when the amount could not be read back", async () => {
     await sendThenSettle(Promise.resolve(unverified()))
 
@@ -342,6 +354,7 @@ describe("private send: what the confirmed transfer did", () => {
     expect(privateFlow.stage).toBe("progress")
     expect(privateFlow.amountVerified).toBeUndefined()
     expect(privateFlow.error).toBe(message)
+    expect(privateFlow.confirmationPending).toBe(false)
     expect(privateFlow.statuses.confidentialTransfer).not.toBe("done")
     expect(mocks.removePropagatingTx).toHaveBeenCalledTimes(1)
     expect(mocks.removePropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
@@ -560,7 +573,36 @@ describe("private send: Retry after the transfer was broadcast", () => {
     expect(privateFlow.stage).toBe("progress")
     expect(privateFlow.error).toBe(en.bubble.txErrors.confirmationTimeout)
     expect(privateFlow.hashes.confidentialTransfer).toBe(TX_HASH)
+    expect(privateFlow.confirmationPending).toBe(true)
     expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  })
+
+  it("Back clears the Send form, so the same transfer is not one Confirm away from a second signature", () => {
+    resetPrivateFlow()
+
+    expect(mocks.resetFormData).toHaveBeenCalledTimes(1)
+    expect(privateFlow.stage).toBe("form")
+    expect(privateFlow.hashes).toEqual({})
+  })
+})
+
+describe("private send: Back from a failed send", () => {
+  it("keeps the Send form when nothing was broadcast", async () => {
+    await sendThenSettle(Promise.reject(new NothingSentError()))
+    expect(privateFlow.hashes.confidentialTransfer).toBeUndefined()
+
+    resetPrivateFlow()
+
+    expect(mocks.resetFormData).not.toHaveBeenCalled()
+    expect(privateFlow.stage).toBe("form")
+  })
+
+  it("keeps the Send form when backing out of Review", () => {
+    openPrivateReview()
+
+    resetPrivateFlow()
+
+    expect(mocks.resetFormData).not.toHaveBeenCalled()
   })
 })
 
@@ -575,6 +617,7 @@ describe("private send: logout or account switch mid-flow (run epoch)", () => {
     seenKinds: [],
     preparing: undefined,
     error: undefined,
+    confirmationPending: false,
     explorerUrl: undefined,
     amountVerified: undefined,
   }
