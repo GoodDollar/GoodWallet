@@ -4,6 +4,7 @@ import { proxy, ref } from "valtio"
 import { clearBubbleKeys } from "@/lib/soda/keyStore"
 import { getPrivateKeySession } from "@/login/adapters/privatekey"
 import type { Addresses, ISigner, ISignerSession } from "@/login/types"
+import { abandonPrivateFlow } from "@/sections/Send/hooks/privateFlow"
 import { resetWalletConnectDialogs } from "@/sections/WalletConnect/store/walletConnectDialogStore"
 import { resetActivityHistory } from "@/stores/transactionHistoryStore"
 
@@ -56,15 +57,7 @@ export const sessionState = proxy<SessionState>({
 })
 
 export const setSession = (session: ISignerSession | null) => {
-  // Switching straight to another account (no logout in between) must not carry the previous one's Activity over.
-  const previous = sessionState.session?.signer.EVM.address
-  if (
-    previous &&
-    session &&
-    previous.toLowerCase() !== session.signer.EVM.address.toLowerCase()
-  ) {
-    resetActivityHistory()
-  }
+  const previousAccount = sessionState.addresses?.get("EVM")
   sessionState.session = session && ref(session)
   if (session) {
     const addressMap = new Map<keyof ISigner, string>()
@@ -74,6 +67,17 @@ export const setSession = (session: ISignerSession | null) => {
     sessionState.addresses = addressMap
   } else {
     sessionState.addresses = undefined
+  }
+  // A private send and Activity history belong to the account that started them: logout or another account
+  // clears both so nothing leaks into the next session's Send screen or Activity.
+  if (
+    sessionState.addresses?.get("EVM")?.toLowerCase() !==
+    previousAccount?.toLowerCase()
+  ) {
+    abandonPrivateFlow()
+    if (previousAccount) {
+      resetActivityHistory()
+    }
   }
 
   if (sessionState.session) {

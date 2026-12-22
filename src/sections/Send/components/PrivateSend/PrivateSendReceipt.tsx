@@ -25,7 +25,12 @@ import {
 } from "../../utils/privateSendUx"
 import styles from "./PrivateSend.module.css"
 
-/** Step 4: private receipt with what happened, the fee actually paid and an explorer link. */
+/**
+ * Step 4: private receipt with what happened, the fee actually paid and an explorer link.
+ *
+ * Shown only for a transfer that is confirmed on chain. When its amount could not be read back
+ * (`amountVerified === false`) the receipt says so instead of presenting the amount as verified.
+ */
 export const PrivateSendReceipt = () => {
   const { translations, locale } = useTranslation()
   const t = translations.bubble.privateSend
@@ -35,6 +40,7 @@ export const PrivateSendReceipt = () => {
   const summary = flow.summary
   const [shareOpen, setShareOpen] = useState(false)
   const sentHash = flow.hashes.confidentialTransfer
+  const isUnverified = flow.amountVerified === false
 
   if (!summary) return null
 
@@ -67,11 +73,20 @@ export const PrivateSendReceipt = () => {
   return (
     <div className={`${styles.root} ${styles.screen}`}>
       <div className={`${styles.header} ${styles.receiptHeader}`}>
-        <span className={styles.receiptBadge}>
-          <Icon name="BsShieldCheck" size="larger" />
+        <span
+          className={
+            isUnverified
+              ? `${styles.receiptBadge} ${styles.receiptBadgeUnverified}`
+              : styles.receiptBadge
+          }
+        >
+          <Icon
+            name={isUnverified ? "BsExclamationTriangleFill" : "BsShieldCheck"}
+            size="larger"
+          />
         </span>
         <Text style="20-600" align="center">
-          {t.sentPrivately}
+          {isUnverified ? t.sentUnverified : t.sentPrivately}
         </Text>
         <span className={styles.amountText} translate="no">
           {summary.amountText}
@@ -91,6 +106,17 @@ export const PrivateSendReceipt = () => {
           </Text>
         </span>
       </div>
+
+      {isUnverified && (
+        <div className={styles.unverifiedNote} role="status">
+          <span className={styles.lowGasIcon}>
+            <Icon name="BsExclamationTriangleFill" />
+          </span>
+          <Text style="12-400" color="text-secondary">
+            {t.unverifiedNote}
+          </Text>
+        </div>
+      )}
 
       <div className={styles.card}>
         <Text style="14-600" color="text-secondary">

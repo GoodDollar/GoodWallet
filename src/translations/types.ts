@@ -528,9 +528,18 @@ export type PrivateSendTranslations = PrivateSendStepCopy & {
   /** Short right-side badge of a failed step. */
   statusFailed: string
   failedTitle: string
+  /** The transfer confirmed and moved zero: the private balance did not cover it. */
+  nothingSentError: string
+  /** Another transaction took the transfer's place before it confirmed, so it never ran. */
+  replacedError: string
+  /** The confirmed transaction could not be recognised as this transfer. */
+  mismatchError: string
   retry: string
   // Step 4: Receipt
   sentPrivately: string
+  /** Receipt title when the transfer confirmed but its amount could not be read back. */
+  sentUnverified: string
+  unverifiedNote: string
   whatHappened: string
   /** Receipt row: what the confirmed transactions actually paid. */
   networkFeePaid: string

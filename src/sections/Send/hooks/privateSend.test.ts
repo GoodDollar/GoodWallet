@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AnalyticsEventTypes } from "@/analytics/types"
+import {
+  ConfidentialTransferMismatchError,
+  NothingSentError,
+  TransactionReplacedError,
+  TransactionRevertedError,
+} from "@/lib/soda/errors"
 import { PRIVATE_SENT_METHOD } from "@/stores/localActivity"
 import en from "@/translations/translations/en"
 
@@ -18,7 +24,11 @@ const mocks = vi.hoisted(() => ({
   captureEvent: vi.fn(),
   track: vi.fn(),
   addPropagatingTx: vi.fn(),
+  removePropagatingTx: vi.fn(),
   sendConfidential: vi.fn(),
+  confirmConfidentialTransfer: vi.fn(),
+  resetFormData: vi.fn(),
+  refreshSodaBalances: vi.fn(),
 }))
 
 vi.mock("@/analytics/useAnalytics", () => ({
@@ -29,7 +39,10 @@ vi.mock("@/stores/trackingPreferencesStore", () => ({
   trackingPreferences: { Amplitude: "granted" },
 }))
 vi.mock("@/stores/transactionHistoryStore", () => ({
-  activityHistoryStore: { addPropagatingTx: mocks.addPropagatingTx },
+  activityHistoryStore: {
+    addPropagatingTx: mocks.addPropagatingTx,
+    removePropagatingTx: mocks.removePropagatingTx,
+  },
 }))
 vi.mock("@/hooks/useTokenBalances", () => ({
   useTokenBalances: () => ({ mutateBalancesForChain: vi.fn() }),
@@ -37,11 +50,8 @@ vi.mock("@/hooks/useTokenBalances", () => ({
 vi.mock("ethers-utils", () => ({
   normalizeEvmAddress: (address: string) => address,
 }))
-vi.mock("@/lib/soda/client", () => ({
-  NothingSentError: class NothingSentError extends Error {},
-}))
 vi.mock("@/lib/soda/useSodaBalances", () => ({
-  refreshSodaBalances: vi.fn(),
+  refreshSodaBalances: mocks.refreshSodaBalances,
 }))
 vi.mock("@/translations", () => ({
   useTranslation: () => ({ translations: en }),
@@ -49,7 +59,9 @@ vi.mock("@/translations", () => ({
 
 const SENDER = "0x1111111111111111111111111111111111111111"
 const RECIPIENT = "0x2222222222222222222222222222222222222222"
-const TX_HASH = `0x${"ab".repeat(32)}`
+const TX_HASH = `0x${"ab".repeat(32)}` as const
+const OTHER_HASH = `0x${"cd".repeat(32)}` as const
+const BUBBLE_TOKEN = { underlyingSymbol: "G$" }
 const TOKEN = {
   chainId: 42220,
   symbol: "G$",
@@ -61,6 +73,7 @@ vi.mock("@/login", () => ({
   useSessionContext: () => ({ signer: { EVM: { address: SENDER } } }),
 }))
 vi.mock("./form", () => ({
+  resetFormData: mocks.resetFormData,
   useFormSnapshot: () => ({
     toAddress: RECIPIENT,
     amountInCrypto: "12.5",
@@ -71,11 +84,12 @@ vi.mock("./transaction", () => ({
   useSelectedTokens: () => ({ selectedToken: TOKEN }),
   useAmountUnits: () => 12_500_000_000_000_000_000n,
   usePrivateSendState: () => ({
-    bubbleToken: { underlyingSymbol: "G$" },
+    bubbleToken: BUBBLE_TOKEN,
     soda: {
       client: {
         network: { nativeSymbol: "CELO" },
         sendConfidential: mocks.sendConfidential,
+        confirmConfidentialTransfer: mocks.confirmConfidentialTransfer,
         explorerTxUrl: (hash: string) => `https://celoscan.io/tx/${hash}`,
       },
     },
@@ -83,6 +97,8 @@ vi.mock("./transaction", () => ({
 }))
 
 import {
+  abandonPrivateFlow,
+  openPrivateReview,
   privateFlow,
   privateSendAnalyticsEvent,
   resetPrivateFlow,
@@ -91,12 +107,75 @@ import {
 
 const AMOUNT_KEYS = ["amount", "usdAmount"]
 
+/** What `confirmConfidentialTransfer` resolves with: the amount read back, or confirmed but not readable. */
+const moved = (hash: string = TX_HASH) => ({
+  status: "moved" as const,
+  hash,
+  sentAmount: 12_500_000_000_000_000_000n,
+  fee: 21_000n,
+})
+const unverified = (hash: string = TX_HASH) => ({
+  status: "unverified" as const,
+  hash,
+  sentAmount: null,
+  fee: 21_000n,
+})
+
+/** Still pending after the receipt wait: viem's error, recognised by its name. */
+const confirmationTimeout = () =>
+  Object.assign(new Error("Timed out while waiting for transaction"), {
+    name: "WaitForTransactionReceiptTimeoutError",
+  })
+
+const deferred = <T>() => {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/** The Activity entry the runner records (and takes back) for a transfer broadcast with `hash`. */
+const activityRow = (hash: string) =>
+  expect.objectContaining({
+    hash,
+    chainId: TOKEN.chainId,
+    method: PRIVATE_SENT_METHOD,
+    isPrivate: true,
+    from: SENDER,
+    to: RECIPIENT,
+  })
+
+/** A first send that was broadcast and then ends the way `outcome` settles. */
+const sendThenSettle = (outcome: Promise<unknown>) => {
+  outcome.catch(() => {})
+  mocks.sendConfidential.mockResolvedValue({
+    hash: TX_HASH,
+    trxMinedPromise: outcome,
+  })
+  return usePrivateSendRunner()()
+}
+
+/** Leaves the flow where Retry starts from: the transfer was broadcast and its confirmation timed out. */
+const broadcastThenTimeOut = async () => {
+  await sendThenSettle(Promise.reject(confirmationTimeout()))
+  expect(privateFlow.hashes.confidentialTransfer).toBe(TX_HASH)
+  expect(privateFlow.error).toBe(en.bubble.txErrors.confirmationTimeout)
+  expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1)
+  expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  mocks.captureEvent.mockClear()
+}
+
 const capturedPayloads = () =>
   mocks.captureEvent.mock.calls.map(([event]) => event as object)
 
 beforeEach(() => {
-  vi.clearAllMocks()
-  resetPrivateFlow()
+  vi.resetAllMocks()
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+  abandonPrivateFlow()
 })
 
 describe("private send analytics", () => {
@@ -120,7 +199,7 @@ describe("private send analytics", () => {
   it("a successful private send reports SendSucceeded without amount or usdAmount", async () => {
     mocks.sendConfidential.mockResolvedValue({
       hash: TX_HASH,
-      trxMinedPromise: Promise.resolve(),
+      trxMinedPromise: Promise.resolve(moved()),
     })
 
     await usePrivateSendRunner()()
@@ -143,7 +222,6 @@ describe("private send analytics", () => {
 
   it("a failed private send reports SendFailed without amount or usdAmount", async () => {
     mocks.sendConfidential.mockRejectedValue(new Error("execution reverted"))
-    vi.spyOn(console, "error").mockImplementation(() => {})
 
     await usePrivateSendRunner()()
 
@@ -180,7 +258,7 @@ describe("private send analytics", () => {
   it("records the private send in Activity under PRIVATE_SENT_METHOD", async () => {
     mocks.sendConfidential.mockResolvedValue({
       hash: TX_HASH,
-      trxMinedPromise: Promise.resolve(),
+      trxMinedPromise: Promise.resolve(moved()),
     })
 
     await usePrivateSendRunner()()
@@ -201,12 +279,459 @@ describe("private send analytics", () => {
       ) => {
         options.onStep({ key: "prepareKey" })
         preparing = privateFlow.preparing
-        return { hash: TX_HASH, trxMinedPromise: Promise.resolve() }
+        return { hash: TX_HASH, trxMinedPromise: Promise.resolve(moved()) }
       },
     )
 
     await usePrivateSendRunner()()
 
     expect(preparing).toBe(en.bubble.steps.prepareKey)
+  })
+})
+
+describe("private send: what the confirmed transfer did", () => {
+  it("shows the receipt with a verified amount when the amount was read back", async () => {
+    await sendThenSettle(Promise.resolve(moved()))
+
+    expect(privateFlow.stage).toBe("receipt")
+    expect(privateFlow.amountVerified).toBe(true)
+    expect(privateFlow.error).toBeUndefined()
+    expect(privateFlow.explorerUrl).toBe(`https://celoscan.io/tx/${TX_HASH}`)
+    expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1)
+    expect(mocks.addPropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  })
+
+  it("shows the receipt as unverified when the amount could not be read back", async () => {
+    await sendThenSettle(Promise.resolve(unverified()))
+
+    expect(privateFlow.stage).toBe("receipt")
+    expect(privateFlow.amountVerified).toBe(false)
+    expect(privateFlow.error).toBeUndefined()
+    // Confirmed on chain: the Activity row stays and the send counts as succeeded.
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+    expect(capturedPayloads()).toEqual([
+      expect.objectContaining({ type: AnalyticsEventTypes.SendSucceeded }),
+    ])
+  })
+
+  it.each([
+    [
+      "moved nothing",
+      () => new NothingSentError(),
+      en.bubble.privateSend.nothingSentError,
+    ],
+    [
+      "was replaced by another transaction",
+      () => new TransactionReplacedError(TX_HASH, OTHER_HASH, "replaced"),
+      en.bubble.privateSend.replacedError,
+    ],
+    [
+      "was cancelled",
+      () => new TransactionReplacedError(TX_HASH, OTHER_HASH, "cancelled"),
+      en.bubble.privateSend.replacedError,
+    ],
+    [
+      "reverted",
+      () => new TransactionRevertedError(TX_HASH),
+      en.bubble.txErrors.reverted,
+    ],
+  ])("a transfer that %s is an error, loses its Activity row and can be sent again", async (_name, makeError, message) => {
+    await sendThenSettle(Promise.reject(makeError()))
+
+    expect(privateFlow.stage).toBe("progress")
+    expect(privateFlow.amountVerified).toBeUndefined()
+    expect(privateFlow.error).toBe(message)
+    expect(privateFlow.statuses.confidentialTransfer).not.toBe("done")
+    expect(mocks.removePropagatingTx).toHaveBeenCalledTimes(1)
+    expect(mocks.removePropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
+    // The hash is dropped (no dead explorer link), so Retry signs a new transfer.
+    expect(privateFlow.hashes.confidentialTransfer).toBeUndefined()
+    expect(privateFlow.explorerUrl).toBeUndefined()
+    expect(capturedPayloads()).toEqual([
+      expect.objectContaining({ type: AnalyticsEventTypes.SendFailed }),
+    ])
+
+    mocks.sendConfidential.mockResolvedValue({
+      hash: OTHER_HASH,
+      trxMinedPromise: Promise.resolve(moved(OTHER_HASH)),
+    })
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(2)
+    expect(mocks.confirmConfidentialTransfer).not.toHaveBeenCalled()
+    expect(privateFlow.stage).toBe("receipt")
+    expect(mocks.addPropagatingTx).toHaveBeenLastCalledWith(
+      activityRow(OTHER_HASH),
+    )
+  })
+
+  it("keeps the hash and the Activity row while the transfer is still pending", async () => {
+    await broadcastThenTimeOut()
+
+    expect(privateFlow.stage).toBe("progress")
+    expect(privateFlow.explorerUrl).toBe(`https://celoscan.io/tx/${TX_HASH}`)
+  })
+
+  it("moves the Activity row when a repriced copy of the transfer was mined", async () => {
+    await sendThenSettle(Promise.resolve(moved(OTHER_HASH)))
+
+    expect(privateFlow.stage).toBe("receipt")
+    expect(privateFlow.hashes.confidentialTransfer).toBe(OTHER_HASH)
+    expect(privateFlow.explorerUrl).toBe(`https://celoscan.io/tx/${OTHER_HASH}`)
+    expect(mocks.removePropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
+    expect(mocks.addPropagatingTx).toHaveBeenLastCalledWith(
+      activityRow(OTHER_HASH),
+    )
+  })
+
+  it("does not take back an Activity row for a failure before the transfer was broadcast", async () => {
+    mocks.sendConfidential.mockRejectedValue(
+      new TransactionReplacedError(TX_HASH, OTHER_HASH, "replaced"),
+    )
+
+    await usePrivateSendRunner()()
+
+    expect(privateFlow.error).toBe(en.bubble.privateSend.replacedError)
+    expect(mocks.addPropagatingTx).not.toHaveBeenCalled()
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  })
+})
+
+describe("private send: Retry after the transfer was broadcast", () => {
+  beforeEach(broadcastThenTimeOut)
+
+  /** Retry must only wait for the broadcast hash through the shared verdict; it never signs a second transfer. */
+  const expectOnlyConfirmed = () => {
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+    expect(mocks.confirmConfidentialTransfer).toHaveBeenCalledTimes(1)
+    expect(mocks.confirmConfidentialTransfer).toHaveBeenCalledWith(
+      BUBBLE_TOKEN,
+      RECIPIENT,
+      TX_HASH,
+      expect.any(Function),
+    )
+  }
+
+  it("shows the normal receipt when the transfer is verified", async () => {
+    mocks.confirmConfidentialTransfer.mockResolvedValue(moved())
+
+    await usePrivateSendRunner()()
+
+    expectOnlyConfirmed()
+    expect(privateFlow.stage).toBe("receipt")
+    expect(privateFlow.amountVerified).toBe(true)
+    expect(privateFlow.error).toBeUndefined()
+    expect(privateFlow.explorerUrl).toBe(`https://celoscan.io/tx/${TX_HASH}`)
+    // The row recorded at broadcast is the one that stays: no duplicate, nothing removed.
+    expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1)
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+    expect(capturedPayloads()).toEqual([
+      expect.objectContaining({ type: AnalyticsEventTypes.SendSucceeded }),
+    ])
+  })
+
+  it("applies the phases the shared confirmation reports", async () => {
+    mocks.confirmConfidentialTransfer.mockImplementation(
+      async (
+        _token: unknown,
+        _to: unknown,
+        hash: string,
+        onPhase: (phase: object) => void,
+      ) => {
+        expect(privateFlow.statuses.confidentialTransfer).toBe("confirming")
+        onPhase({ kind: "confidentialTransfer", status: "verifying", hash })
+        expect(privateFlow.statuses.confidentialTransfer).toBe("verifying")
+        onPhase({
+          kind: "confidentialTransfer",
+          status: "done",
+          hash,
+          fee: 21_000n,
+          verified: true,
+        })
+        return moved()
+      },
+    )
+
+    await usePrivateSendRunner()()
+
+    expect(privateFlow.statuses.confidentialTransfer).toBe("done")
+    expect(privateFlow.fees.confidentialTransfer).toBe(21_000n)
+    expect(privateFlow.stage).toBe("receipt")
+  })
+
+  it("shows an unverified receipt when the amount cannot be read back", async () => {
+    mocks.confirmConfidentialTransfer.mockResolvedValue(unverified())
+
+    await usePrivateSendRunner()()
+
+    expectOnlyConfirmed()
+    expect(privateFlow.stage).toBe("receipt")
+    expect(privateFlow.amountVerified).toBe(false)
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  })
+
+  it("is an error, with the Activity row removed, when the transfer moved nothing", async () => {
+    mocks.confirmConfidentialTransfer.mockRejectedValue(new NothingSentError())
+
+    await usePrivateSendRunner()()
+
+    expectOnlyConfirmed()
+    expect(privateFlow.stage).toBe("progress")
+    expect(privateFlow.amountVerified).toBeUndefined()
+    expect(privateFlow.error).toBe(en.bubble.privateSend.nothingSentError)
+    expect(privateFlow.statuses.confidentialTransfer).toBe("failed")
+    expect(mocks.removePropagatingTx).toHaveBeenCalledTimes(1)
+    expect(mocks.removePropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
+    expect(privateFlow.hashes.confidentialTransfer).toBeUndefined()
+    expect(capturedPayloads()).toEqual([
+      expect.objectContaining({ type: AnalyticsEventTypes.SendFailed }),
+    ])
+  })
+
+  it.each([
+    "replaced",
+    "cancelled",
+  ] as const)("is an error, with the Activity row removed, when the transfer was %s by another transaction", async (reason) => {
+    mocks.confirmConfidentialTransfer.mockRejectedValue(
+      new TransactionReplacedError(TX_HASH, OTHER_HASH, reason),
+    )
+
+    await usePrivateSendRunner()()
+
+    expectOnlyConfirmed()
+    expect(privateFlow.stage).toBe("progress")
+    expect(privateFlow.amountVerified).toBeUndefined()
+    expect(privateFlow.error).toBe(en.bubble.privateSend.replacedError)
+    expect(mocks.removePropagatingTx).toHaveBeenCalledTimes(1)
+    expect(mocks.removePropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
+    // The replaced hash will never exist on chain: no explorer link, and the next Retry sends afresh.
+    expect(privateFlow.hashes.confidentialTransfer).toBeUndefined()
+    expect(privateFlow.explorerUrl).toBeUndefined()
+    expect(capturedPayloads()).toEqual([
+      expect.objectContaining({ type: AnalyticsEventTypes.SendFailed }),
+    ])
+  })
+
+  it("is an error, with the Activity row removed, when the transfer reverted", async () => {
+    mocks.confirmConfidentialTransfer.mockRejectedValue(
+      new TransactionRevertedError(TX_HASH),
+    )
+
+    await usePrivateSendRunner()()
+
+    expect(privateFlow.stage).toBe("progress")
+    expect(privateFlow.error).toBe(en.bubble.txErrors.reverted)
+    expect(mocks.removePropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
+    expect(privateFlow.hashes.confidentialTransfer).toBeUndefined()
+  })
+
+  it("never re-sends blind when the mined transaction is not recognisable as this transfer", async () => {
+    mocks.confirmConfidentialTransfer.mockRejectedValue(
+      new ConfidentialTransferMismatchError(OTHER_HASH, "eventMissing"),
+    )
+
+    await usePrivateSendRunner()()
+
+    expect(privateFlow.stage).toBe("progress")
+    expect(privateFlow.error).toBe(en.bubble.privateSend.mismatchError)
+    expect(mocks.removePropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
+    // The mined hash is kept for the explorer link, and another Retry checks it again instead of signing.
+    expect(privateFlow.hashes.confidentialTransfer).toBe(OTHER_HASH)
+    expect(privateFlow.explorerUrl).toBe(`https://celoscan.io/tx/${OTHER_HASH}`)
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+    expect(mocks.confirmConfidentialTransfer).toHaveBeenLastCalledWith(
+      BUBBLE_TOKEN,
+      RECIPIENT,
+      OTHER_HASH,
+      expect.any(Function),
+    )
+  })
+
+  it("keeps waiting on the same hash, row untouched, when it is still pending", async () => {
+    mocks.confirmConfidentialTransfer.mockRejectedValue(confirmationTimeout())
+
+    await usePrivateSendRunner()()
+
+    expectOnlyConfirmed()
+    expect(privateFlow.stage).toBe("progress")
+    expect(privateFlow.error).toBe(en.bubble.txErrors.confirmationTimeout)
+    expect(privateFlow.hashes.confidentialTransfer).toBe(TX_HASH)
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  })
+})
+
+describe("private send: logout or account switch mid-flow (run epoch)", () => {
+  const INITIAL = {
+    stage: "form",
+    isRunning: false,
+    summary: undefined,
+    statuses: {},
+    hashes: {},
+    fees: {},
+    seenKinds: [],
+    preparing: undefined,
+    error: undefined,
+    explorerUrl: undefined,
+    amountVerified: undefined,
+  }
+  const expectUntouched = () => {
+    expect(privateFlow).toEqual(INITIAL)
+    expect(mocks.captureEvent).not.toHaveBeenCalled()
+    expect(mocks.refreshSodaBalances).not.toHaveBeenCalled()
+  }
+
+  type SendOptions = {
+    onStep: (step: { key: "prepareKey" }) => void
+    onPhase: (phase: object) => void
+  }
+  /** A send whose signing step is in flight; returns its client callbacks and the handle to finish it. */
+  const startSend = () => {
+    const sending = deferred<object>()
+    let options!: SendOptions
+    mocks.sendConfidential.mockImplementation(
+      (_token: unknown, _to: unknown, _amount: unknown, opts: SendOptions) => {
+        options = opts
+        return sending.promise
+      },
+    )
+    const run = usePrivateSendRunner()()
+    expect(privateFlow.isRunning).toBe(true)
+    return { run, sending, options: () => options }
+  }
+
+  it("abandonPrivateFlow resets the flow even while a step is running", () => {
+    startSend()
+    resetPrivateFlow()
+    expect(privateFlow.isRunning).toBe(true)
+
+    abandonPrivateFlow()
+
+    expect(privateFlow).toEqual(INITIAL)
+  })
+
+  it("clears the Send form only when the flow had left it", () => {
+    abandonPrivateFlow()
+    expect(mocks.resetFormData).not.toHaveBeenCalled()
+
+    openPrivateReview()
+    abandonPrivateFlow()
+
+    expect(mocks.resetFormData).toHaveBeenCalledTimes(1)
+    expect(privateFlow.stage).toBe("form")
+  })
+
+  it("a send still signing after logout records nothing and shows nothing", async () => {
+    const { run, sending, options } = startSend()
+
+    abandonPrivateFlow()
+    options().onStep({ key: "prepareKey" })
+    options().onPhase({ kind: "confidentialTransfer", status: "signing" })
+    options().onPhase({
+      kind: "confidentialTransfer",
+      status: "confirming",
+      hash: TX_HASH,
+    })
+    sending.resolve({
+      hash: TX_HASH,
+      trxMinedPromise: Promise.resolve(moved()),
+    })
+    await run
+
+    expectUntouched()
+    expect(mocks.addPropagatingTx).not.toHaveBeenCalled()
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  })
+
+  it("a send that fails after logout does not surface its error", async () => {
+    const { run, sending } = startSend()
+
+    abandonPrivateFlow()
+    sending.reject(new Error("Unlock your private balance first."))
+    await run
+
+    expectUntouched()
+  })
+
+  it.each([
+    ["confirms", () => Promise.resolve(moved())],
+    ["confirms unverified", () => Promise.resolve(unverified())],
+    ["moved nothing", () => Promise.reject(new NothingSentError())],
+    [
+      "was replaced",
+      () =>
+        Promise.reject(
+          new TransactionReplacedError(TX_HASH, OTHER_HASH, "replaced"),
+        ),
+    ],
+  ])("a transfer that %s after logout leaves the next session alone", async (_name, settle) => {
+    const mined = deferred<unknown>()
+    const run = sendThenSettle(mined.promise)
+    await vi.waitFor(() =>
+      expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1),
+    )
+    mocks.addPropagatingTx.mockClear()
+
+    abandonPrivateFlow()
+    settle().then(mined.resolve, mined.reject)
+    await run
+
+    expectUntouched()
+    expect(mocks.addPropagatingTx).not.toHaveBeenCalled()
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["confirms", () => Promise.resolve(moved())],
+    ["moved nothing", () => Promise.reject(new NothingSentError())],
+  ])("a Retry whose transfer %s after logout leaves the next session alone", async (_name, settle) => {
+    await broadcastThenTimeOut()
+    mocks.addPropagatingTx.mockClear()
+    mocks.refreshSodaBalances.mockClear()
+    const confirming = deferred<unknown>()
+    mocks.confirmConfidentialTransfer.mockReturnValue(confirming.promise)
+    const retry = usePrivateSendRunner()()
+    expect(privateFlow.statuses.confidentialTransfer).toBe("confirming")
+
+    abandonPrivateFlow()
+    settle().then(confirming.resolve, confirming.reject)
+    await retry
+
+    expectUntouched()
+    expect(mocks.addPropagatingTx).not.toHaveBeenCalled()
+    expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+  })
+
+  it("the previous session's run cannot end or overwrite the next session's run", async () => {
+    const previous = startSend()
+    abandonPrivateFlow()
+
+    // The next account starts its own send in the same tab while the old one is still in flight.
+    const next = startSend()
+    next.options().onPhase({ kind: "confidentialTransfer", status: "signing" })
+
+    previous.options().onPhase({ kind: "wrap", status: "signing" })
+    previous.sending.reject(new Error("execution reverted"))
+    await previous.run
+
+    expect(privateFlow.isRunning).toBe(true)
+    expect(privateFlow.stage).toBe("progress")
+    expect(privateFlow.error).toBeUndefined()
+    expect(privateFlow.statuses).toEqual({ confidentialTransfer: "signing" })
+    expect(mocks.captureEvent).not.toHaveBeenCalled()
+
+    next.sending.resolve({
+      hash: OTHER_HASH,
+      trxMinedPromise: Promise.resolve(moved(OTHER_HASH)),
+    })
+    await next.run
+
+    expect(privateFlow.stage).toBe("receipt")
+    expect(privateFlow.isRunning).toBe(false)
+    expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1)
+    expect(mocks.addPropagatingTx).toHaveBeenCalledWith(activityRow(OTHER_HASH))
   })
 })

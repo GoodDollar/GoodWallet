@@ -23,7 +23,6 @@ import {
   ZERO_ADDRESS,
 } from "@/ethers-utils"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
-import { findBubbleToken } from "@/lib/soda/config"
 import {
   DEFAULT_PRIVATE_SEND_STEPS,
   requiredNativeBalance,
@@ -32,13 +31,13 @@ import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSodaTokenBalance } from "@/lib/soda/useSodaBalances"
 import { sessionState } from "@/login/context/SessionContext/storage"
 import { useSelectedCurrency } from "@/stores/currencyStore"
-import type { TokenBalance, TokenIdentifier } from "@/tokens/types"
+import type { TokenBalance, TokenIdentifier, TokenInfo } from "@/tokens/types"
 
 import { DECIMALS_FOR_FIAT_DISPLAY } from "../constants"
 import {
   computeSendLimit,
-  rescaleUnits,
   resolvePublicBalance,
+  sendableBubbleToken,
 } from "../utils/privateSendUx"
 import {
   DEFAULT_ERC20_GAS_LIMIT,
@@ -85,7 +84,7 @@ export const useSelectedTokens = () => {
     tokenId &&
     (listedTokenBalance ??
       (balances
-        ? zeroBubbleBalance(selectedToken, prices?.getBy(tokenId))
+        ? zeroBubbleBalance(selectedToken || undefined, prices?.getBy(tokenId))
         : undefined))
 
   const selectedNativeToken = tokenId && tokens?.getNativeBy(tokenId)
@@ -126,10 +125,10 @@ const toUnits = (amount: string | undefined, decimals: number) => {
  * private send of it is still possible, so it gets an explicit zero public balance instead of none.
  */
 const zeroBubbleBalance = (
-  token: TokenIdentifier | undefined,
+  token: (TokenIdentifier & Pick<TokenInfo, "decimals">) | undefined,
   priceUSD: string | undefined,
 ): TokenBalance | undefined => {
-  if (!token || !findBubbleToken(token.chainId, token.address)) return undefined
+  if (!token || !sendableBubbleToken(token)) return undefined
   const base = {
     chainId: token.chainId,
     address: token.address,
@@ -165,21 +164,10 @@ export const usePrivateSendState = () => {
   const { isPrivate } = useFormSnapshot()
   const { selectedToken, selectedTokenBalance, isSelectedTokenBalanceLive } =
     useSelectedTokens()
-  const bubbleToken = findBubbleToken(
-    selectedToken?.chainId,
-    selectedToken?.address,
-  )
+  // Bubble amounts are in the wrapper's underlying units and the form works in the wallet token's units. They are
+  // the same ERC-20, so `sendableBubbleToken` only returns a token whose decimals agree: nothing here converts.
+  const bubbleToken = sendableBubbleToken(selectedToken || undefined)
   const soda = useSodaTokenBalance(bubbleToken ? selectedToken : undefined)
-
-  // Bubble balances are in the wrapper's underlying units; the form works in the wallet token's units.
-  const fromBubbleUnits = (value: bigint) =>
-    bubbleToken && selectedToken
-      ? rescaleUnits(
-          value,
-          bubbleToken.underlyingDecimals,
-          selectedToken.decimals,
-        )
-      : value
 
   // GoodWallet's live ERC-20 balance is the source of truth for the public side; the Bubble hook's own read is
   // 0n / stale / missing while it loads or between its 60 s refreshes.
@@ -190,16 +178,10 @@ export const usePrivateSendState = () => {
           selectedToken.decimals,
         ),
         walletBalanceIsLive: isSelectedTokenBalanceLive,
-        bubbleBalance:
-          soda.balance?.publicBalance !== undefined
-            ? fromBubbleUnits(soda.balance.publicBalance)
-            : undefined,
+        bubbleBalance: soda.balance?.publicBalance,
       })
     : undefined
-  const privateUnits =
-    soda.balance?.privateBalance != null
-      ? fromBubbleUnits(soda.balance.privateBalance)
-      : null
+  const privateUnits = soda.balance?.privateBalance ?? null
 
   return {
     isSupported: !!bubbleToken,

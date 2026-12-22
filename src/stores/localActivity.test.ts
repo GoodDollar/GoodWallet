@@ -12,6 +12,7 @@ import {
   PRIVATE_SENT_METHOD,
   parseLocalActivity,
   REDACTED_AMOUNT,
+  removeLocalActivity,
   SHIELDED_METHOD,
   saveLocalActivity,
   serializeLocalActivity,
@@ -192,6 +193,67 @@ describe("localActivity", () => {
           amount: REDACTED_AMOUNT,
         })
       })
+    })
+  })
+
+  describe("removeLocalActivity", () => {
+    let items: Map<string, string>
+
+    beforeEach(() => {
+      const created = createStorage()
+      items = created.items
+      vi.stubGlobal("localStorage", created.storage)
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it("removes the entry by hash (case-insensitive) and keeps the others", () => {
+      saveLocalActivity(tx({ hash: "0xAAA" }))
+      saveLocalActivity(tx({ hash: "0xbbb", timestamp: 200 }))
+
+      removeLocalActivity(tx({ hash: "0xaaa" }))
+
+      expect(loadLocalActivity(42220, "0xme")).toEqual([
+        stored({ hash: "0xbbb", timestamp: 200 }),
+      ])
+    })
+
+    it("removes the storage key with the last entry", () => {
+      saveLocalActivity(tx())
+
+      removeLocalActivity(tx())
+
+      expect(items.has(localActivityKey(42220, "0xme"))).toBe(false)
+      expect(loadLocalActivity(42220, "0xme")).toEqual([])
+    })
+
+    it("only touches the owner's list on the entry's chain", () => {
+      saveLocalActivity(tx())
+      saveLocalActivity(tx({ from: "0xother" }))
+      saveLocalActivity(tx({ chainId: 1 }))
+      const before = new Map(items)
+
+      // Same hash, but an incoming entry belongs to the receiver: nothing of the sender's is removed.
+      removeLocalActivity(
+        tx({ txDirection: TxDirection.INCOMING, from: "0xme", to: "0xnobody" }),
+      )
+      removeLocalActivity(tx({ hash: "0xmissing" }))
+      expect(items).toEqual(before)
+
+      removeLocalActivity(tx())
+
+      expect(loadLocalActivity(42220, "0xme")).toEqual([])
+      expect(loadLocalActivity(42220, "0xother")).toEqual([
+        stored({ from: "0xother" }),
+      ])
+      expect(loadLocalActivity(1, "0xme")).toEqual([stored({ chainId: 1 })])
+    })
+
+    it("is a no-op without storage", () => {
+      vi.unstubAllGlobals()
+      expect(() => removeLocalActivity(tx())).not.toThrow()
     })
   })
 

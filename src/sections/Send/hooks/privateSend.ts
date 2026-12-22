@@ -1,5 +1,5 @@
 import { useCallback } from "react"
-import { proxy, useSnapshot } from "valtio"
+import { useSnapshot } from "valtio"
 import type { Hash } from "viem"
 
 import { normalizeEvmAddress } from "ethers-utils"
@@ -7,137 +7,51 @@ import { type AnalyticsEvent, AnalyticsEventTypes } from "@/analytics/types"
 import { captureEvent } from "@/analytics/useAnalytics"
 import { describeBubbleStep } from "@/components/Bubble/bubbleSteps"
 import { classifyTxError, toFriendlyTxError } from "@/components/Utils/txErrors"
-import { TxDirection } from "@/hooks/useLedger/types"
+import { type Tx, TxDirection } from "@/hooks/useLedger/types"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
-import {
-  NothingSentError,
-  type PrivateSendPhase,
-  type PrivateSendStepKind,
+import type {
+  ConfidentialTransferConfirmation,
+  PhaseReporter,
+  PrivateSendStepKind,
 } from "@/lib/soda/client"
+import {
+  ConfidentialTransferMismatchError,
+  NothingSentError,
+  TransactionReplacedError,
+} from "@/lib/soda/errors"
 import { refreshSodaBalances } from "@/lib/soda/useSodaBalances"
 import { useSessionContext } from "@/login"
 import { PRIVATE_SENT_METHOD } from "@/stores/localActivity"
 import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 import { useTranslation } from "@/translations"
+import type { BubbleTranslations } from "@/translations/types"
 
 import { useFormSnapshot } from "./form"
+import {
+  applyPhase,
+  markActiveStepFailed,
+  type PrivateSendSummary,
+  privateFlow,
+  startPrivateFlowRun,
+} from "./privateFlow"
 import {
   useAmountUnits,
   usePrivateSendState,
   useSelectedTokens,
 } from "./transaction"
 
-export type PrivateFlowStage = "form" | "review" | "progress" | "receipt"
-
-export type PrivateStepStatus =
-  | "upNext"
-  | "signing"
-  | "confirming"
-  | "verifying"
-  | "done"
-  | "failed"
-
-/** A step that is running right now (spinner, highlighted row). */
-export const isRunningStatus = (status: PrivateStepStatus | undefined) =>
-  status === "signing" || status === "confirming" || status === "verifying"
-
-/** What the Review / Progress / Receipt screens show, frozen when the user confirms. */
-export type PrivateSendSummary = {
-  chainId: number
-  symbol: string
-  nativeSymbol: string
-  amountText: string
-  fiatText: string | undefined
-  shieldAmountText: string | undefined
-  recipientText: string
-  fromText: string
-  networkName: string
-  /** Expected fee from the review, e.g. "≈ 0.08 CELO ($0.03)". */
-  feeText: string | undefined
-  /** For the receipt's actual fee: native token decimals and USD price. */
-  nativeDecimals: number
-  nativePriceUsd: number | undefined
-  /** Step kinds the plan expects, in order. */
-  plannedKinds: PrivateSendStepKind[]
-}
-
-type PrivateFlowState = {
-  stage: PrivateFlowStage
-  isRunning: boolean
-  summary: PrivateSendSummary | undefined
-  statuses: Partial<Record<PrivateSendStepKind, PrivateStepStatus>>
-  hashes: Partial<Record<PrivateSendStepKind, Hash>>
-  /** Native units each confirmed step paid (`gasUsed × effectiveGasPrice`). */
-  fees: Partial<Record<PrivateSendStepKind, bigint>>
-  /** Kinds reported at runtime (can include an approval the plan did not expect). */
-  seenKinds: PrivateSendStepKind[]
-  /** Free-form status before the first on-chain step (e.g. unlocking the private balance). */
-  preparing: string | undefined
-  /** Human-readable failure message; never a raw RPC payload. */
-  error: string | undefined
-  explorerUrl: string | undefined
-}
-
-const initialState = (): PrivateFlowState => ({
-  stage: "form",
-  isRunning: false,
-  summary: undefined,
-  statuses: {},
-  hashes: {},
-  fees: {},
-  seenKinds: [],
-  preparing: undefined,
-  error: undefined,
-  explorerUrl: undefined,
-})
-
-export const privateFlow = proxy<PrivateFlowState>(initialState())
-
-export const usePrivateFlow = () => useSnapshot(privateFlow)
-
-export const openPrivateReview = () => {
-  if (privateFlow.isRunning) return
-  privateFlow.stage = "review"
-  privateFlow.error = undefined
-}
-
-/** Back to the Send form (the form keeps its values); ignored while a step is running. */
-export const resetPrivateFlow = () => {
-  if (privateFlow.isRunning) return
-  Object.assign(privateFlow, initialState())
-}
-
-const applyPhase = ({ kind, status, hash, fee }: PrivateSendPhase) => {
-  privateFlow.preparing = undefined
-  if (!privateFlow.seenKinds.includes(kind)) privateFlow.seenKinds.push(kind)
-  privateFlow.statuses[kind] = status
-  if (hash) privateFlow.hashes[kind] = hash
-  if (fee !== undefined) privateFlow.fees[kind] = fee
-}
-
-/** Total native units the confirmed steps paid; undefined until a step reports its fee. */
-export const sumPaidFees = (
-  fees: Partial<Record<PrivateSendStepKind, bigint>>,
-): bigint | undefined => {
-  const values = Object.values(fees).filter(
-    (fee): fee is bigint => typeof fee === "bigint",
-  )
-  return values.length ? values.reduce((a, b) => a + b, 0n) : undefined
-}
-
-const markActiveStepFailed = () => {
-  for (const [kind, status] of Object.entries(privateFlow.statuses)) {
-    if (isRunningStatus(status)) {
-      privateFlow.statuses[kind as PrivateSendStepKind] = "failed"
-      return
-    }
-  }
-  // Failed before any step started (e.g. unlocking): flag the first one not yet done.
-  const firstPending = privateFlow.summary?.plannedKinds.find(
-    (kind) => privateFlow.statuses[kind] !== "done",
-  )
-  if (firstPending) privateFlow.statuses[firstPending] = "failed"
-}
+export {
+  abandonPrivateFlow,
+  isRunningStatus,
+  openPrivateReview,
+  type PrivateFlowStage,
+  type PrivateSendSummary,
+  type PrivateStepStatus,
+  privateFlow,
+  resetPrivateFlow,
+  sumPaidFees,
+  usePrivateFlow,
+} from "./privateFlow"
 
 /**
  * The analytics event of a private send. Only the token and chain are reported: the amount (and its fiat value) is
@@ -155,9 +69,54 @@ export const privateSendAnalyticsEvent = (
 })
 
 /**
+ * The transfer's transaction is final and did not carry out this send: it reverted, another transaction took its
+ * nonce, it moved zero, or the mined transaction is not this transfer. Its Activity row must not stay.
+ */
+const isVoidTransfer = (error: unknown) =>
+  error instanceof NothingSentError ||
+  error instanceof TransactionReplacedError ||
+  error instanceof ConfidentialTransferMismatchError ||
+  classifyTxError(error) === "reverted"
+
+/**
+ * Whether Retry may sign and send the transfer again: only when it verifiably did not happen. A mined transaction
+ * that cannot be recognised as this transfer keeps its hash, so Retry only checks it again and a new send has to go
+ * through a fresh review.
+ */
+const canSendAgain = (error: unknown) =>
+  isVoidTransfer(error) && !(error instanceof ConfidentialTransferMismatchError)
+
+/** Friendly copy for a failed private send: the typed transfer outcomes first, then the shared mapping. */
+export const privateSendErrorMessage = (
+  error: unknown,
+  {
+    privateSend,
+    txErrors,
+  }: Pick<BubbleTranslations, "privateSend" | "txErrors">,
+  nativeSymbol: string,
+): string => {
+  if (error instanceof NothingSentError) return privateSend.nothingSentError
+  if (error instanceof TransactionReplacedError) {
+    return privateSend.replacedError
+  }
+  if (error instanceof ConfidentialTransferMismatchError) {
+    return privateSend.mismatchError
+  }
+  return toFriendlyTxError(error, txErrors, nativeSymbol).message
+}
+
+/**
  * Runs the confirmed private send (unlock if needed -> auto-shield -> confidential transfer) through the Bubble
  * client, reporting each step into `privateFlow`. Safe to call again to retry: steps already done stay done and the
  * client only shields what is still missing.
+ *
+ * A first send and a Retry of an already-broadcast transfer end in the same verdict
+ * (`client.confirmConfidentialTransfer`): the receipt is shown only for a transfer that is confirmed as this
+ * transfer, and says so when its amount could not be read back. A transfer that was replaced, reverted or moved
+ * nothing is an error, and the Activity row recorded for it at broadcast is removed.
+ *
+ * A run that outlives its session (logout or account switch, see `abandonPrivateFlow`) keeps no hold on the app: it
+ * stops writing to `privateFlow`, the Activity list and analytics.
  */
 export const usePrivateSendRunner = () => {
   const { signer } = useSessionContext()
@@ -165,15 +124,16 @@ export const usePrivateSendRunner = () => {
   const { toAddress, amountInCrypto } = useFormSnapshot()
   const amountUnits = useAmountUnits()
   const { bubbleToken, soda } = usePrivateSendState()
-  const { addPropagatingTx } = useSnapshot(activityHistoryStore)
+  const { addPropagatingTx, removePropagatingTx } =
+    useSnapshot(activityHistoryStore)
   const { mutateBalancesForChain } = useTokenBalances()
   const bubbleTranslations = useTranslation().translations.bubble
-  const txErrors = bubbleTranslations.txErrors
   const stepTranslations = bubbleTranslations.steps
 
   return useCallback(
     async (summary?: PrivateSendSummary) => {
       if (privateFlow.isRunning) return
+      const isLive = startPrivateFlowRun()
       if (summary) privateFlow.summary = summary
       const client = soda.client
       const nativeSymbol =
@@ -182,11 +142,19 @@ export const usePrivateSendRunner = () => {
       privateFlow.stage = "progress"
       privateFlow.isRunning = true
       privateFlow.error = undefined
+      privateFlow.amountVerified = undefined
       for (const [kind, status] of Object.entries(privateFlow.statuses)) {
         if (status !== "done") {
           privateFlow.statuses[kind as PrivateSendStepKind] = "upNext"
         }
       }
+
+      const onPhase: PhaseReporter = (phase) => {
+        if (isLive()) applyPhase(phase)
+      }
+      // The hash this transfer was broadcast with, and the Activity row recorded under it.
+      let broadcastHash = privateFlow.hashes.confidentialTransfer
+      let activityRow: ((hash: Hash) => Tx) | undefined
 
       try {
         if (
@@ -201,23 +169,34 @@ export const usePrivateSendRunner = () => {
           throw new Error("Cannot send privately: missing data")
         }
         const to = normalizeEvmAddress(toAddress, selectedToken.chainId)
+        activityRow = (hash) => ({
+          hash,
+          chainId: selectedToken.chainId,
+          method: PRIVATE_SENT_METHOD,
+          txDirection: TxDirection.OUTGOING,
+          from: signer.EVM.address,
+          to: to.toLowerCase(),
+          tokenAddress: selectedToken.address,
+          amount: amountInCrypto,
+          timestamp: Date.now() / 1000,
+          isPrivate: true,
+        })
 
-        let hash = privateFlow.hashes.confidentialTransfer
-        if (hash) {
+        let confirmation: Promise<ConfidentialTransferConfirmation>
+        if (broadcastHash) {
           // Retry after the transfer was already broadcast (e.g. its confirmation timed out): wait for that
-          // transaction instead of sending the amount a second time.
-          applyPhase({
+          // transaction instead of sending the amount a second time, and verify it like a first send.
+          onPhase({
             kind: "confidentialTransfer",
             status: "confirming",
-            hash,
+            hash: broadcastHash,
           })
-          const { fee } = await client.confirmTransaction(hash)
-          applyPhase({
-            kind: "confidentialTransfer",
-            status: "done",
-            hash,
-            fee,
-          })
+          confirmation = client.confirmConfidentialTransfer(
+            bubbleToken,
+            to,
+            broadcastHash,
+            onPhase,
+          )
         } else {
           const sent = await client.sendConfidential(
             bubbleToken,
@@ -227,33 +206,37 @@ export const usePrivateSendRunner = () => {
               autoShield: true,
               onStep: (step) => {
                 // Only surface progress text before the first on-chain step (unlocking).
-                if (privateFlow.seenKinds.length === 0) {
+                if (isLive() && privateFlow.seenKinds.length === 0) {
                   privateFlow.preparing = describeBubbleStep(
                     step,
                     stepTranslations,
                   )
                 }
               },
-              onPhase: applyPhase,
+              onPhase,
             },
           )
-          hash = sent.hash
-          addPropagatingTx({
-            hash,
-            chainId: selectedToken.chainId,
-            method: PRIVATE_SENT_METHOD,
-            txDirection: TxDirection.OUTGOING,
-            from: signer.EVM.address,
-            to: to.toLowerCase(),
-            tokenAddress: selectedToken.address,
-            amount: amountInCrypto,
-            timestamp: Date.now() / 1000,
-            isPrivate: true,
-          })
-          await sent.trxMinedPromise
+          confirmation = sent.trxMinedPromise
+          if (isLive()) {
+            broadcastHash = sent.hash
+            // Retry must find the hash even if the client reported no phase for it: it decides whether Retry waits
+            // for this transfer or signs a new one.
+            privateFlow.hashes.confidentialTransfer = sent.hash
+            addPropagatingTx(activityRow(sent.hash))
+          }
         }
 
-        privateFlow.explorerUrl = client.explorerTxUrl(hash)
+        const confirmed = await confirmation
+        if (!isLive()) return
+
+        // A repriced copy of the transfer was mined under another hash: move the Activity row to it.
+        if (broadcastHash && confirmed.hash !== broadcastHash) {
+          removePropagatingTx(activityRow(broadcastHash))
+          addPropagatingTx(activityRow(confirmed.hash))
+        }
+        privateFlow.hashes.confidentialTransfer = confirmed.hash
+        privateFlow.amountVerified = confirmed.status === "moved"
+        privateFlow.explorerUrl = client.explorerTxUrl(confirmed.hash)
         privateFlow.stage = "receipt"
         captureEvent(
           privateSendAnalyticsEvent(
@@ -262,24 +245,31 @@ export const usePrivateSendRunner = () => {
           ),
         )
       } catch (error) {
+        if (!isLive()) {
+          console.warn("Private send ended after its session; ignored", error)
+          return
+        }
         console.error("Private send failed", error)
         markActiveStepFailed()
-        // A transfer that reverted or moved nothing can be sent again on Retry; any other failure after broadcast
-        // (timeout, RPC hiccup) keeps its hash so Retry only waits for it.
-        if (
-          error instanceof NothingSentError ||
-          classifyTxError(error) === "reverted"
-        ) {
+        if (isVoidTransfer(error) && broadcastHash && activityRow) {
+          removePropagatingTx(activityRow(broadcastHash))
+        }
+        if (canSendAgain(error)) {
+          // The transfer did not happen: Retry sends it again. Any other failure after broadcast (timeout, RPC
+          // hiccup) keeps its hash so Retry only waits for it.
           delete privateFlow.hashes.confidentialTransfer
+        } else if (error instanceof ConfidentialTransferMismatchError) {
+          // Keep the hash that was mined (a repriced copy has another one) for Retry and the explorer link.
+          privateFlow.hashes.confidentialTransfer = error.hash
         }
         const failedHash = privateFlow.hashes.confidentialTransfer
         privateFlow.explorerUrl =
           failedHash && client ? client.explorerTxUrl(failedHash) : undefined
-        privateFlow.error = toFriendlyTxError(
+        privateFlow.error = privateSendErrorMessage(
           error,
-          txErrors,
+          bubbleTranslations,
           nativeSymbol,
-        ).message
+        )
         if (selectedToken) {
           captureEvent(
             privateSendAnalyticsEvent(
@@ -289,10 +279,12 @@ export const usePrivateSendRunner = () => {
           )
         }
       } finally {
-        privateFlow.isRunning = false
-        privateFlow.preparing = undefined
-        refreshSodaBalances()
-        if (selectedToken) mutateBalancesForChain(selectedToken.chainId)
+        if (isLive()) {
+          privateFlow.isRunning = false
+          privateFlow.preparing = undefined
+          refreshSodaBalances()
+          if (selectedToken) mutateBalancesForChain(selectedToken.chainId)
+        }
       }
     },
     [
@@ -304,8 +296,9 @@ export const usePrivateSendRunner = () => {
       bubbleToken,
       soda.client,
       addPropagatingTx,
+      removePropagatingTx,
       mutateBalancesForChain,
-      txErrors,
+      bubbleTranslations,
       stepTranslations,
     ],
   )
