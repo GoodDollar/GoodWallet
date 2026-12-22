@@ -2,9 +2,17 @@
  * The claim record of an unshield must exist from the moment its request is confirmed (a reload during the payout
  * wait must not lose a parked payout), and must only go away on proof that nothing is left to claim.
  */
-import { getAddress, type Hash, type Hex, pad } from "viem"
+import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  getAddress,
+  type Hash,
+  type Hex,
+  pad,
+} from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CONFIDENTIAL_TOKEN_ABI } from "./abi"
 import type {
   StepReporter,
   UnshieldOptions,
@@ -21,6 +29,7 @@ const REQUEST_ID = pad("0x1234", { size: 32 }) as Hex
 const OTHER_REQUEST_ID = pad("0x5678", { size: 32 }) as Hex
 const REQUEST: UnwrapRequestInfo = { hash: HASH, unwrapRequestId: REQUEST_ID }
 const REQUEST_BLOCK = 4_200n
+const CLAIM_HASH = pad("0xc3", { size: 32 }) as Hash
 
 /** A fresh account per test: `pendingUnwraps` caches its lists per chain + account for the life of the module. */
 let accountSeed = 0
@@ -42,6 +51,7 @@ const load = async () => {
   return {
     ...(await import("./unshieldRecovery")),
     ...(await import("./pendingUnwraps")),
+    ...(await import("./errors")),
   }
 }
 
@@ -67,14 +77,15 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 /**
- * A client whose `unshield` confirms the request (reporting it like `SodaClient` does) and then waits for the payout
- * until the test settles it.
+ * A client whose `unshield` broadcasts and confirms the request (reporting both like `SodaClient` does) and then
+ * waits for the payout until the test settles it.
  */
-const unshieldingClient = ({ reportRequest = true } = {}) => {
+const unshieldingClient = ({ broadcast = true, reportRequest = true } = {}) => {
   let settle: (result: UnshieldResult) => void = () => {}
   let fail: (error: unknown) => void = () => {}
   const unshield = vi.fn(
     (_token: unknown, _amount: bigint, options: UnshieldOptions) => {
+      if (broadcast) options.onBroadcast?.({ hash: HASH })
       if (reportRequest) options.onRequestSubmitted?.(REQUEST)
       return new Promise<UnshieldResult>((resolve, reject) => {
         settle = resolve
@@ -85,8 +96,10 @@ const unshieldingClient = ({ reportRequest = true } = {}) => {
   return {
     client: { account, unshield: unshield as never },
     unshield,
-    settle: (result: Omit<UnshieldResult, "hash">) =>
-      settle({ hash: HASH, ...result }),
+    settle: (
+      result: Omit<UnshieldResult, "hash" | "payoutHash"> &
+        Partial<Pick<UnshieldResult, "payoutHash">>,
+    ) => settle({ hash: HASH, payoutHash: null, ...result }),
     fail: (error: unknown) => fail(error),
   }
 }
@@ -185,9 +198,12 @@ describe("unshieldWithRecovery", () => {
     expect(stored()[0]).toMatchObject(REQUEST)
   })
 
-  it("still saves a parked payout if the early report never came", async () => {
+  it("still saves a parked payout if the early reports never came", async () => {
     const { unshieldWithRecovery } = await load()
-    const { client, settle } = unshieldingClient({ reportRequest: false })
+    const { client, settle } = unshieldingClient({
+      broadcast: false,
+      reportRequest: false,
+    })
 
     const result = unshieldWithRecovery(client, TOKEN, 25n)
     await Promise.resolve()
@@ -201,7 +217,10 @@ describe("unshieldWithRecovery", () => {
 
   it("saves nothing when no request id is known (failed before the request, or no request event)", async () => {
     const { unshieldWithRecovery } = await load()
-    const rejected = unshieldingClient({ reportRequest: false })
+    const rejected = unshieldingClient({
+      broadcast: false,
+      reportRequest: false,
+    })
     const failing = unshieldWithRecovery(rejected.client, TOKEN, 25n)
     rejected.fail(new Error("user rejected"))
     await expect(failing).rejects.toThrow("user rejected")
@@ -241,6 +260,96 @@ describe("unshieldWithRecovery", () => {
   })
 })
 
+describe("unshieldWithRecovery: provisional record from the broadcast", () => {
+  it("saves the hash as soon as the request is broadcast, before its receipt", async () => {
+    const { unshieldWithRecovery } = await load()
+    const { client, fail } = unshieldingClient({ reportRequest: false })
+
+    const result = unshieldWithRecovery(client, TOKEN, 25n)
+    await Promise.resolve()
+    expect(stored()).toEqual([
+      {
+        confidential: TOKEN.confidential,
+        hash: HASH,
+        createdAt: expect.any(Number),
+      },
+    ])
+
+    // A confirmation timeout proves nothing: the request may still mine, so the record stays.
+    fail(new Error("Timed out while waiting for transaction"))
+    await expect(result).rejects.toThrow("Timed out")
+    expect(stored()).toEqual([expect.objectContaining({ hash: HASH })])
+    expect(stored()[0].unwrapRequestId).toBeUndefined()
+  })
+
+  it("upgrades the provisional record in place once the request is confirmed", async () => {
+    const { unshieldWithRecovery } = await load()
+    const { client, settle } = unshieldingClient()
+
+    const result = unshieldWithRecovery(client, TOKEN, 25n)
+    await Promise.resolve()
+    expect(stored()).toEqual([expect.objectContaining(REQUEST)])
+
+    settle({ status: "parked", paidAmount: 25n, unwrapRequestId: REQUEST_ID })
+    await result
+    expect(stored()).toEqual([expect.objectContaining(REQUEST)])
+  })
+
+  it("removes the provisional record when the request reverted", async () => {
+    const { unshieldWithRecovery, TransactionRevertedError } = await load()
+    const { client, fail } = unshieldingClient({ reportRequest: false })
+
+    const result = unshieldWithRecovery(client, TOKEN, 25n)
+    await Promise.resolve()
+    expect(stored()).toHaveLength(1)
+    fail(new TransactionRevertedError(HASH))
+
+    await expect(result).rejects.toThrow()
+    expect(stored()).toEqual([])
+  })
+
+  it("removes the provisional record when the request was replaced", async () => {
+    const { unshieldWithRecovery, TransactionReplacedError } = await load()
+    const { client, fail } = unshieldingClient({ reportRequest: false })
+
+    const result = unshieldWithRecovery(client, TOKEN, 25n)
+    await Promise.resolve()
+    fail(new TransactionReplacedError(HASH, CLAIM_HASH, "cancelled"))
+
+    await expect(result).rejects.toThrow()
+    expect(stored()).toEqual([])
+  })
+
+  it("removes the provisional record when the request mined without an UnwrapRequested event", async () => {
+    const { unshieldWithRecovery } = await load()
+    const { client, settle } = unshieldingClient({ reportRequest: false })
+
+    const result = unshieldWithRecovery(client, TOKEN, 25n)
+    await Promise.resolve()
+    settle({ status: "timeout", paidAmount: null, payoutHash: null })
+
+    await result
+    expect(stored()).toEqual([])
+  })
+
+  it("removes the provisional record when the payout settles without the early report", async () => {
+    const { unshieldWithRecovery } = await load()
+    const { client, settle } = unshieldingClient({ reportRequest: false })
+
+    const result = unshieldWithRecovery(client, TOKEN, 25n)
+    await Promise.resolve()
+    settle({
+      status: "success",
+      paidAmount: 25n,
+      payoutHash: CLAIM_HASH,
+      unwrapRequestId: REQUEST_ID,
+    })
+
+    await result
+    expect(stored()).toEqual([])
+  })
+})
+
 // ---------------------------------------------------------------------------
 // claimPendingUnwrap / isUnwrapSettled
 // ---------------------------------------------------------------------------
@@ -259,23 +368,55 @@ const eventLog = (
   address: string = TOKEN.confidential,
 ) => ({ address, args: { unwrapRequestId } })
 
+/** A raw receipt log of `eventName` from the wrapper, as `getTransactionReceipt` returns it. */
+const receiptLog = (
+  eventName: "UnwrapRequested" | "UnwrapClaimed",
+  data: Hex,
+  unwrapRequestId: Hex = REQUEST_ID,
+) => ({
+  address: TOKEN.confidential,
+  topics: encodeEventTopics({
+    abi: CONFIDENTIAL_TOKEN_ABI,
+    eventName,
+    args: { receiver: account, unwrapRequestId },
+  }),
+  data,
+})
+
+const requestedLog = () =>
+  receiptLog("UnwrapRequested", pad("0xee", { size: 32 }))
+
+const claimedLog = (amount: bigint) =>
+  receiptLog(
+    "UnwrapClaimed",
+    encodeAbiParameters([{ type: "uint256" }], [amount]),
+  )
+
 /** A client for one saved entry: whether its claim would succeed, and which settlement events the chain has. */
 const claimingClient = ({
   canClaim = false,
   events = {},
+  logs = [],
 }: {
   canClaim?: boolean
   events?: Partial<Record<SettlementEvent, unknown[]>>
+  /** Logs of every receipt read (the request's or the claim's). */
+  logs?: unknown[]
 } = {}) => {
   const publicClient = {
-    getTransactionReceipt: vi.fn(async () => ({ blockNumber: REQUEST_BLOCK })),
+    getTransactionReceipt: vi.fn(async ({ hash }: { hash: Hash }) => ({
+      blockNumber: REQUEST_BLOCK,
+      status: "success",
+      transactionHash: hash,
+      logs,
+    })),
     getContractEvents: vi.fn(
       async ({ eventName }: { eventName: SettlementEvent }) =>
         events[eventName] ?? [],
     ),
   }
   const canClaimUnwrapped = vi.fn(async () => canClaim)
-  const claimUnwrapped = vi.fn(async () => pad("0xc3", { size: 32 }) as Hash)
+  const claimUnwrapped = vi.fn(async () => CLAIM_HASH)
   return {
     client: {
       account,
@@ -297,19 +438,40 @@ describe("claimPendingUnwrap", () => {
     return modules
   }
 
-  it("claims a parked payout and removes its record", async () => {
+  it("claims a parked payout, reports the claim and amount, and removes its record", async () => {
     const { claimPendingUnwrap } = await loadWithEntry()
     const { client, claimUnwrapped, publicClient } = claimingClient({
       canClaim: true,
+      logs: [claimedLog(25n)],
     })
     const onStep: StepReporter = vi.fn()
 
     await expect(
       claimPendingUnwrap(client, TOKEN, ENTRY, onStep),
-    ).resolves.toBe("claimed")
+    ).resolves.toEqual({
+      status: "claimed",
+      claimHash: CLAIM_HASH,
+      paidAmount: 25n,
+    })
 
     expect(claimUnwrapped).toHaveBeenCalledWith(TOKEN, REQUEST_ID, onStep)
+    expect(publicClient.getTransactionReceipt).toHaveBeenCalledWith({
+      hash: CLAIM_HASH,
+    })
     expect(publicClient.getContractEvents).not.toHaveBeenCalled()
+    expect(stored()).toEqual([])
+  })
+
+  it("still reports a claim whose amount cannot be read", async () => {
+    const { claimPendingUnwrap } = await loadWithEntry()
+    const { client, publicClient } = claimingClient({ canClaim: true })
+    publicClient.getTransactionReceipt.mockRejectedValue(new Error("rpc down"))
+
+    await expect(claimPendingUnwrap(client, TOKEN, ENTRY)).resolves.toEqual({
+      status: "claimed",
+      claimHash: CLAIM_HASH,
+      paidAmount: null,
+    })
     expect(stored()).toEqual([])
   })
 
@@ -333,9 +495,9 @@ describe("claimPendingUnwrap", () => {
       events: { [eventName]: [eventLog()] },
     })
 
-    await expect(claimPendingUnwrap(client, TOKEN, ENTRY)).resolves.toBe(
-      "settled",
-    )
+    await expect(claimPendingUnwrap(client, TOKEN, ENTRY)).resolves.toEqual({
+      status: "settled",
+    })
 
     expect(claimUnwrapped).not.toHaveBeenCalled()
     expect(stored()).toEqual([])
@@ -357,9 +519,9 @@ describe("claimPendingUnwrap", () => {
     const { claimPendingUnwrap } = await loadWithEntry()
     const { client, claimUnwrapped } = claimingClient()
 
-    await expect(claimPendingUnwrap(client, TOKEN, ENTRY)).resolves.toBe(
-      "notReady",
-    )
+    await expect(claimPendingUnwrap(client, TOKEN, ENTRY)).resolves.toEqual({
+      status: "notReady",
+    })
     expect(claimUnwrapped).not.toHaveBeenCalled()
     expect(stored()).toHaveLength(1)
   })
@@ -386,9 +548,9 @@ describe("claimPendingUnwrap", () => {
     })
     breakChain(mocked)
 
-    await expect(claimPendingUnwrap(mocked.client, TOKEN, ENTRY)).resolves.toBe(
-      "notReady",
-    )
+    await expect(
+      claimPendingUnwrap(mocked.client, TOKEN, ENTRY),
+    ).resolves.toEqual({ status: "notReady" })
     expect(stored()).toHaveLength(1)
   })
 
@@ -401,10 +563,72 @@ describe("claimPendingUnwrap", () => {
       events: { UnwrapFinalized: [log], UnwrapClaimed: [log] },
     })
 
-    await expect(isUnwrapSettled(client, TOKEN, ENTRY)).resolves.toBe(false)
-    await expect(claimPendingUnwrap(client, TOKEN, ENTRY)).resolves.toBe(
-      "notReady",
-    )
+    await expect(isUnwrapSettled(client, TOKEN, REQUEST)).resolves.toBe(false)
+    await expect(claimPendingUnwrap(client, TOKEN, ENTRY)).resolves.toEqual({
+      status: "notReady",
+    })
     expect(stored()).toHaveLength(1)
+  })
+})
+
+describe("claimPendingUnwrap: provisional record (broadcast, request id unknown)", () => {
+  const PROVISIONAL: PendingUnwrap = {
+    confidential: TOKEN.confidential,
+    hash: HASH,
+    createdAt: 1,
+  }
+  const loadWithProvisional = async () => {
+    const modules = await load()
+    modules.addPendingUnwrap(TOKEN.chainId, account, PROVISIONAL)
+    return modules
+  }
+
+  it("reads the request id from the receipt, upgrades the record and claims it", async () => {
+    const { claimPendingUnwrap } = await loadWithProvisional()
+    const { client, claimUnwrapped } = claimingClient({
+      canClaim: true,
+      logs: [requestedLog(), claimedLog(25n)],
+    })
+
+    await expect(
+      claimPendingUnwrap(client, TOKEN, PROVISIONAL),
+    ).resolves.toMatchObject({ status: "claimed", claimHash: CLAIM_HASH })
+    expect(claimUnwrapped).toHaveBeenCalledWith(TOKEN, REQUEST_ID, undefined)
+    expect(stored()).toEqual([])
+  })
+
+  it("upgrades the record (no duplicate) when the payout is not claimable yet", async () => {
+    const { claimPendingUnwrap } = await loadWithProvisional()
+    const { client } = claimingClient({ logs: [requestedLog()] })
+
+    await expect(
+      claimPendingUnwrap(client, TOKEN, PROVISIONAL),
+    ).resolves.toEqual({ status: "notReady" })
+    expect(stored()).toEqual([{ ...PROVISIONAL, unwrapRequestId: REQUEST_ID }])
+  })
+
+  it("keeps the record while the request has no receipt yet", async () => {
+    const { claimPendingUnwrap } = await loadWithProvisional()
+    const { client, publicClient, canClaimUnwrapped } = claimingClient()
+    publicClient.getTransactionReceipt.mockRejectedValue(
+      new Error("receipt not found"),
+    )
+
+    await expect(
+      claimPendingUnwrap(client, TOKEN, PROVISIONAL),
+    ).resolves.toEqual({ status: "notReady" })
+    expect(canClaimUnwrapped).not.toHaveBeenCalled()
+    expect(stored()).toEqual([PROVISIONAL])
+  })
+
+  it("prunes the record when the request mined without an UnwrapRequested event", async () => {
+    const { claimPendingUnwrap } = await loadWithProvisional()
+    const { client, canClaimUnwrapped } = claimingClient()
+
+    await expect(
+      claimPendingUnwrap(client, TOKEN, PROVISIONAL),
+    ).resolves.toEqual({ status: "settled" })
+    expect(canClaimUnwrapped).not.toHaveBeenCalled()
+    expect(stored()).toEqual([])
   })
 })

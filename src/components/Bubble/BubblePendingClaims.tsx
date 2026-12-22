@@ -3,7 +3,7 @@
 import { Box, Icon, Text } from "ui"
 import type { Hex } from "viem"
 
-import type { PendingUnwrap } from "@/lib/soda/pendingUnwraps"
+import { type PendingUnwrap, pendingUnwrapId } from "@/lib/soda/pendingUnwraps"
 import { useTranslation } from "@/translations"
 
 import styles from "./Bubble.module.css"
@@ -34,10 +34,10 @@ export const BubblePendingClaims = ({
   disabled?: boolean
   explorerTxUrl: (hash: Hex) => string | undefined
   onClaim: (entry: PendingUnwrap) => void
-  /** ✕ tapped: open the confirmation. Must not delete anything. */
-  onRemoveRequest: (unwrapRequestId: Hex) => void
+  /** ✕ tapped: open the confirmation. Must not delete anything. Ids are `pendingUnwrapId`s. */
+  onRemoveRequest: (id: Hex) => void
   /** Removal confirmed: delete the record. */
-  onRemoveConfirm: (unwrapRequestId: Hex) => void
+  onRemoveConfirm: (id: Hex) => void
   onRemoveCancel: () => void
 }) => {
   const t = useTranslation().translations.bubble
@@ -49,10 +49,11 @@ export const BubblePendingClaims = ({
       <Box vertical gap="small">
         <Text style="12-600">{t.pendingClaims(pending.length)}</Text>
         {pending.map((entry) => {
-          const { hash, unwrapRequestId } = entry
-          const confirming = removing === unwrapRequestId
+          const { hash } = entry
+          const id = pendingUnwrapId(entry)
+          const confirming = removing === id
           return (
-            <div key={unwrapRequestId} className={styles.pendingEntry}>
+            <div key={id} className={styles.pendingEntry}>
               <div className={styles.pendingItem}>
                 <a
                   href={explorerTxUrl(hash)}
@@ -78,7 +79,7 @@ export const BubblePendingClaims = ({
                       aria-label={t.claimRemove}
                       title={t.claimRemove}
                       disabled={disabled}
-                      onClick={() => onRemoveRequest(unwrapRequestId)}
+                      onClick={() => onRemoveRequest(id)}
                     >
                       <Icon name="BsXCircle" />
                     </button>
@@ -103,7 +104,7 @@ export const BubblePendingClaims = ({
                       type="button"
                       className={`${styles.linkButton} ${styles.dangerLink}`}
                       disabled={disabled}
-                      onClick={() => onRemoveConfirm(unwrapRequestId)}
+                      onClick={() => onRemoveConfirm(id)}
                     >
                       {t.claimRemoveConfirm}
                     </button>

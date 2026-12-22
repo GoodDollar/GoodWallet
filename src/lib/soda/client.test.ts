@@ -1568,22 +1568,29 @@ describe("broadcast recovery (never sign a live transaction again)", () => {
   })
 
   it("a rejected transaction the node does not know is rethrown, not retried", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
     readyToShield()
     const error = new Error("insufficient funds for gas * price + value")
     failAfterSigning(error, { live: false })
-    mocks.publicClient.getTransaction.mockRejectedValueOnce(notFound())
-    await expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    // Every backoff probe (`BROADCAST_PROBE_DELAYS_MS`) finds nothing.
+    mocks.publicClient.getTransaction.mockRejectedValue(notFound())
+    const result = expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await result
     expect(mocks.sendTx).toHaveBeenCalledTimes(1)
   })
 
   it("a failed lookup counts as not known: the original error is rethrown", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
     readyToShield()
     const error = new Error("insufficient funds for gas * price + value")
     failAfterSigning(error, { live: false })
-    mocks.publicClient.getTransaction.mockRejectedValueOnce(
+    mocks.publicClient.getTransaction.mockRejectedValue(
       new Error("HTTP request failed"),
     )
-    await expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    const result = expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await result
     expect(mocks.sendTx).toHaveBeenCalledTimes(1)
   })
 

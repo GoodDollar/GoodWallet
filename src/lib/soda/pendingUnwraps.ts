@@ -11,11 +11,20 @@ import type { Hex } from "viem"
 export type PendingUnwrap = {
   /** ERC-7984 wrapper the unwrap was requested on. */
   confidential: string
-  unwrapRequestId: Hex
+  /**
+   * Absent on a provisional record: the `unwrap` transaction was broadcast but its receipt (which carries the id) was
+   * not seen yet. `resolvePendingUnwrap` in ./unshieldRecovery fills it in from the receipt.
+   */
+  unwrapRequestId?: Hex
   /** Hash of the `unwrap` transaction. */
   hash: Hex
   createdAt: number
 }
+
+/** What identifies a record in its list: the request id, or the transaction hash while the id is not known yet. */
+export const pendingUnwrapId = (
+  entry: Pick<PendingUnwrap, "hash" | "unwrapRequestId">,
+): Hex => entry.unwrapRequestId ?? entry.hash
 
 const PREFIX = "bubble:pendingUnwraps:"
 const EMPTY: readonly PendingUnwrap[] = Object.freeze([])
@@ -31,7 +40,8 @@ const isPendingUnwrap = (value: unknown): value is PendingUnwrap => {
   const entry = value as Record<string, unknown>
   return (
     typeof entry.confidential === "string" &&
-    typeof entry.unwrapRequestId === "string" &&
+    (entry.unwrapRequestId === undefined ||
+      typeof entry.unwrapRequestId === "string") &&
     typeof entry.hash === "string" &&
     typeof entry.createdAt === "number"
   )
@@ -87,26 +97,38 @@ if (typeof window !== "undefined") {
   })
 }
 
+/**
+ * Saves `entry` unless a record with the same id exists. `replaces` (the id of a provisional record, i.e. its
+ * hash) is removed in the same write, so upgrading a provisional record never leaves both.
+ */
 export const addPendingUnwrap = (
   chainId: number,
   account: string,
   entry: PendingUnwrap,
+  replaces?: Hex,
 ) => {
   const key = storageKey(chainId, account)
   const current = readFresh(key)
-  if (current.some((p) => p.unwrapRequestId === entry.unwrapRequestId)) return
-  write(key, [...current, entry])
+  const kept = replaces
+    ? current.filter((p) => pendingUnwrapId(p) !== replaces)
+    : current
+  const id = pendingUnwrapId(entry)
+  const next = kept.some((p) => pendingUnwrapId(p) === id)
+    ? kept
+    : [...kept, entry]
+  if (next !== current) write(key, next)
 }
 
+/** Removes the record whose `pendingUnwrapId` is `id`. */
 export const removePendingUnwrap = (
   chainId: number,
   account: string,
-  unwrapRequestId: Hex,
+  id: Hex,
 ) => {
   const key = storageKey(chainId, account)
   write(
     key,
-    readFresh(key).filter((p) => p.unwrapRequestId !== unwrapRequestId),
+    readFresh(key).filter((p) => pendingUnwrapId(p) !== id),
   )
 }
 
