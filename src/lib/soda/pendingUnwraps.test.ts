@@ -31,7 +31,7 @@ const CHAIN = 42220
 const ACCOUNT = "0xAbCdEf0000000000000000000000000000000001"
 const KEY = `bubble:pendingUnwraps:${CHAIN}:${ACCOUNT.toLowerCase()}`
 
-const entry = (n: number): PendingUnwrap => ({
+const entry = (n: number): PendingUnwrap & { unwrapRequestId: Hex } => ({
   confidential: "0x9b58A8555F347E1815ad1Baebf7F7b45a27d9bc6",
   unwrapRequestId: `0x${n.toString(16).padStart(64, "0")}` as Hex,
   hash: `0x${(n + 100).toString(16).padStart(64, "0")}` as Hex,
@@ -74,6 +74,21 @@ describe("pendingUnwraps", () => {
     tab.removePendingUnwrap(CHAIN, ACCOUNT, entry(1).unwrapRequestId)
     expect(tab.readPendingUnwraps(CHAIN, ACCOUNT)).toEqual([])
     expect(storage.getItem(KEY)).toBeNull()
+  })
+
+  it("upgrades a provisional entry (hash only) in place, and removes one by its hash", async () => {
+    const tab = await openTab()
+    const { unwrapRequestId: _, ...provisional } = entry(1)
+    tab.addPendingUnwrap(CHAIN, ACCOUNT, provisional)
+    tab.addPendingUnwrap(CHAIN, ACCOUNT, provisional)
+    expect(tab.readPendingUnwraps(CHAIN, ACCOUNT)).toEqual([provisional])
+
+    tab.addPendingUnwrap(CHAIN, ACCOUNT, entry(1), provisional.hash)
+    expect(JSON.parse(storage.getItem(KEY) ?? "")).toEqual([entry(1)])
+
+    tab.addPendingUnwrap(CHAIN, ACCOUNT, provisional)
+    tab.removePendingUnwrap(CHAIN, ACCOUNT, tab.pendingUnwrapId(provisional))
+    expect(JSON.parse(storage.getItem(KEY) ?? "")).toEqual([entry(1)])
   })
 
   it("never overwrites an entry another tab added after this tab cached the list", async () => {

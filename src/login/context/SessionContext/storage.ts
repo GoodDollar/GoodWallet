@@ -5,6 +5,7 @@ import { clearBubbleKeys } from "@/lib/soda/keyStore"
 import { getPrivateKeySession } from "@/login/adapters/privatekey"
 import type { Addresses, ISigner, ISignerSession } from "@/login/types"
 import { resetWalletConnectDialogs } from "@/sections/WalletConnect/store/walletConnectDialogStore"
+import { resetActivityHistory } from "@/stores/transactionHistoryStore"
 
 const SIGNER_SESSION_KEY = "SIGNER_SESSION"
 
@@ -55,6 +56,15 @@ export const sessionState = proxy<SessionState>({
 })
 
 export const setSession = (session: ISignerSession | null) => {
+  // Switching straight to another account (no logout in between) must not carry the previous one's Activity over.
+  const previous = sessionState.session?.signer.EVM.address
+  if (
+    previous &&
+    session &&
+    previous.toLowerCase() !== session.signer.EVM.address.toLowerCase()
+  ) {
+    resetActivityHistory()
+  }
   sessionState.session = session && ref(session)
   if (session) {
     const addressMap = new Map<keyof ISigner, string>()
@@ -81,6 +91,7 @@ export const setSession = (session: ISignerSession | null) => {
 export const logout = () => {
   resetWalletConnectDialogs()
   clearBubbleKeys()
+  resetActivityHistory()
   setSession(null)
 }
 

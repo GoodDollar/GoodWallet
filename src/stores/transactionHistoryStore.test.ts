@@ -15,9 +15,13 @@ vi.mock("@/chain/provider/provider", () => ({
   }),
 }))
 
+import type { Tx } from "@/hooks/useLedger/types"
 import type { Addresses } from "@/login"
 
-import { activityHistoryStore } from "./transactionHistoryStore"
+import {
+  activityHistoryStore,
+  resetActivityHistory,
+} from "./transactionHistoryStore"
 
 const addresses = new Map([["EVM", "0x123"]]) as unknown as Addresses
 
@@ -65,6 +69,54 @@ describe("activityHistoryStore.refreshHistory", () => {
     expect(activityHistoryStore.perChain.get(1)?.map((tx) => tx.hash)).toEqual([
       "tx-fresh",
     ])
+    expect(activityHistoryStore.isLoading).toBe(false)
+  })
+})
+
+describe("resetActivityHistory", () => {
+  const accountA = new Map([["EVM", "0xaaa"]]) as unknown as Addresses
+  const accountB = new Map([["EVM", "0xbbb"]]) as unknown as Addresses
+  const tx = (hash: string, timestamp: number) =>
+    ({ hash, chainId: 1, timestamp }) as unknown as Tx
+
+  beforeEach(() => {
+    getTransactionsMock.mockReset().mockResolvedValue([])
+  })
+
+  it("clears account A's local and indexed rows so account B never sees them", async () => {
+    getTransactionsMock.mockResolvedValueOnce([tx("a-indexed", 100)])
+    await activityHistoryStore.refreshHistory(accountA, true)
+    activityHistoryStore.addPropagatingTx(tx("a-local", 200))
+    expect(activityHistoryStore.perChain.get(1)?.map((t) => t.hash)).toEqual([
+      "a-local",
+      "a-indexed",
+    ])
+
+    resetActivityHistory()
+    expect(activityHistoryStore.perChain.size).toBe(0)
+
+    // Not forced: the reset also lifts the refresh throttle for the next account.
+    getTransactionsMock.mockResolvedValueOnce([tx("b-indexed", 300)])
+    await activityHistoryStore.refreshHistory(accountB)
+    expect(activityHistoryStore.perChain.get(1)?.map((t) => t.hash)).toEqual([
+      "b-indexed",
+    ])
+  })
+
+  it("discards a refresh for account A that resolves after the reset", async () => {
+    let resolveA!: (value: unknown[]) => void
+    getTransactionsMock.mockReturnValueOnce(
+      new Promise<unknown[]>((resolve) => {
+        resolveA = resolve
+      }),
+    )
+    const refreshA = activityHistoryStore.refreshHistory(accountA, true)
+    resetActivityHistory()
+    expect(activityHistoryStore.isLoading).toBe(false)
+
+    resolveA([tx("a-late", 100)])
+    await refreshA
+    expect(activityHistoryStore.perChain.size).toBe(0)
     expect(activityHistoryStore.isLoading).toBe(false)
   })
 })

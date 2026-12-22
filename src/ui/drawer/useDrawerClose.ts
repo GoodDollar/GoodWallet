@@ -2,11 +2,24 @@
 
 import { useEffect, useRef, useState } from "react"
 
-export function useDrawerClose(open: boolean, onClose: () => void) {
+/**
+ * Open/close animation state of a drawer. With `dismissible` false, the user cannot close it (backdrop click, Escape,
+ * drag-to-dismiss all do nothing); setting `open` to false still closes it.
+ */
+export function useDrawerClose(
+  open: boolean,
+  onClose: () => void,
+  dismissible = true,
+) {
   const [visible, setVisible] = useState(open)
   const closingRef = useRef(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
+  // Read at event time: a drag that started while dismissible must not close it once it no longer is.
+  const dismissibleRef = useRef(dismissible)
+  useEffect(() => {
+    dismissibleRef.current = dismissible
+  }, [dismissible])
 
   // sets closing attributes on both nodes, guarded against double-fire
   const triggerClose = () => {
@@ -14,6 +27,11 @@ export function useDrawerClose(open: boolean, onClose: () => void) {
     closingRef.current = true
     panelRef.current?.toggleAttribute("closing", true)
     backdropRef.current?.toggleAttribute("closing", true)
+  }
+
+  /** A close the user asked for (backdrop, Escape, drag): ignored while not dismissible. */
+  const requestClose = () => {
+    if (dismissibleRef.current) triggerClose()
   }
 
   useEffect(() => {
@@ -32,14 +50,14 @@ export function useDrawerClose(open: boolean, onClose: () => void) {
     if (!visible) return
     document.body.style.overflow = "hidden"
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") triggerClose()
+      if (e.key === "Escape") requestClose()
     }
     document.addEventListener("keydown", onKeyDown)
     return () => {
       document.body.style.overflow = ""
       document.removeEventListener("keydown", onKeyDown)
     }
-  }, [visible, triggerClose])
+  }, [visible, requestClose])
 
   // unmounts after close animation finishes
   const onAnimationEnd = (e: React.AnimationEvent) => {
@@ -81,7 +99,10 @@ export function useDrawerClose(open: boolean, onClose: () => void) {
       "pointerup",
       (ev: PointerEvent) => {
         controller.abort()
-        if (ev.clientY - startY > visibleHeight * 0.2) {
+        if (
+          dismissibleRef.current &&
+          ev.clientY - startY > visibleHeight * 0.2
+        ) {
           panel.removeAttribute("dragging")
           triggerClose()
         } else {
@@ -109,6 +130,6 @@ export function useDrawerClose(open: boolean, onClose: () => void) {
     backdropRef,
     onPointerDown,
     onAnimationEnd,
-    triggerClose,
+    requestClose,
   }
 }
