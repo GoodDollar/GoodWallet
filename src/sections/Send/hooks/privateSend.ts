@@ -142,6 +142,7 @@ export const usePrivateSendRunner = () => {
       privateFlow.stage = "progress"
       privateFlow.isRunning = true
       privateFlow.error = undefined
+      privateFlow.confirmationPending = false
       privateFlow.amountVerified = undefined
       for (const [kind, status] of Object.entries(privateFlow.statuses)) {
         if (status !== "done") {
@@ -235,7 +236,9 @@ export const usePrivateSendRunner = () => {
           addPropagatingTx(activityRow(confirmed.hash))
         }
         privateFlow.hashes.confidentialTransfer = confirmed.hash
-        privateFlow.amountVerified = confirmed.status === "moved"
+        // Verified only when the amount read back is exactly the amount this send was for.
+        privateFlow.amountVerified =
+          confirmed.status === "moved" && confirmed.sentAmount === amountUnits
         privateFlow.explorerUrl = client.explorerTxUrl(confirmed.hash)
         privateFlow.stage = "receipt"
         captureEvent(
@@ -265,6 +268,8 @@ export const usePrivateSendRunner = () => {
         const failedHash = privateFlow.hashes.confidentialTransfer
         privateFlow.explorerUrl =
           failedHash && client ? client.explorerTxUrl(failedHash) : undefined
+        privateFlow.confirmationPending =
+          classifyTxError(error) === "confirmationTimeout"
         privateFlow.error = privateSendErrorMessage(
           error,
           bubbleTranslations,

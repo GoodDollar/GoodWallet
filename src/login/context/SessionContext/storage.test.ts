@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   clearBubbleKeys: vi.fn(),
   resetWalletConnectDialogs: vi.fn(),
+  getTransactions: vi.fn(),
 }))
 
 // The session's dependencies that reach for chain clients, WalletConnect or browser storage.
@@ -20,13 +21,23 @@ vi.mock("@/sections/WalletConnect/store/walletConnectDialogStore", () => ({
 vi.mock("@/lib/soda/keyStore", () => ({
   clearBubbleKeys: mocks.clearBubbleKeys,
 }))
+vi.mock("@/chain/chains", () => ({ AVAILABLE_CHAINS_IDS: [42220] }))
+vi.mock("@/chain/provider/provider", () => ({
+  getChainProvider: () => ({
+    family: "EVM",
+    getTransactions: mocks.getTransactions,
+  }),
+}))
 
-import type { ISignerSession } from "@/login/types"
+import { type Tx, TxDirection } from "@/hooks/useLedger/types"
+import type { Addresses, ISignerSession } from "@/login/types"
 import {
   openPrivateReview,
   privateFlow,
   startPrivateFlowRun,
 } from "@/sections/Send/hooks/privateFlow"
+import { PRIVATE_SENT_METHOD } from "@/stores/localActivity"
+import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 
 import { logout, sessionState, setSession } from "./storage"
 
@@ -58,6 +69,30 @@ beforeEach(() => {
   })
   setSession(sessionOf(ALICE))
 })
+
+/** The plaintext Activity row a private send records for ALICE at broadcast (amount included, this page only). */
+const alicePrivateSend: Tx = {
+  hash: `0x${"cd".repeat(32)}`,
+  chainId: 42220,
+  method: PRIVATE_SENT_METHOD,
+  txDirection: TxDirection.OUTGOING,
+  from: ALICE.toLowerCase(),
+  to: BOB.toLowerCase(),
+  tokenAddress: "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A",
+  amount: "12.5",
+  timestamp: 1_700_000_000,
+  isPrivate: true,
+}
+
+/** Every row Activity would show after BOB's history is (re)loaded with nothing from the indexer. */
+const rowsAfterRefreshFor = async (account: string) => {
+  mocks.getTransactions.mockResolvedValue([])
+  await activityHistoryStore.refreshHistory(
+    new Map([["EVM", account]]) as unknown as Addresses,
+    true,
+  )
+  return [...activityHistoryStore.perChain.values()].flat()
+}
 
 afterEach(() => {
   setSession(null)
@@ -119,5 +154,39 @@ describe("session changes abandon the private send flow", () => {
     expect(isLive()).toBe(true)
     expect(privateFlow.stage).toBe("progress")
     expect(privateFlow.isRunning).toBe(true)
+  })
+})
+
+describe("session changes clear the previous account's Activity", () => {
+  it.each([
+    ["logout, then another account signs in", () => logout()],
+    ["a session for another account", () => undefined],
+  ])("%s never sees the previous account's private send row", async (_name, leave) => {
+    activityHistoryStore.addPropagatingTx(alicePrivateSend)
+    expect(activityHistoryStore.perChain.get(42220)).toEqual([alicePrivateSend])
+
+    leave()
+    setSession(sessionOf(BOB))
+
+    expect(activityHistoryStore.perChain.size).toBe(0)
+    // The page's own rows (`internalTxs`) are gone too: a refresh for BOB does not bring ALICE's row back.
+    expect(await rowsAfterRefreshFor(BOB)).toEqual([])
+  })
+
+  it("logout alone clears the rows", async () => {
+    activityHistoryStore.addPropagatingTx(alicePrivateSend)
+
+    logout()
+
+    expect(activityHistoryStore.perChain.size).toBe(0)
+    expect(await rowsAfterRefreshFor(ALICE)).toEqual([])
+  })
+
+  it("setting the same account again keeps its rows", () => {
+    activityHistoryStore.addPropagatingTx(alicePrivateSend)
+
+    setSession(sessionOf(ALICE.toLowerCase()))
+
+    expect(activityHistoryStore.perChain.get(42220)).toEqual([alicePrivateSend])
   })
 })

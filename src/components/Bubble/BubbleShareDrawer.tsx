@@ -49,8 +49,12 @@ const useCopyFeedback = () => {
   const [copiedKey, setCopiedKey] = useState<string>()
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
-  const copy = useCallback((key: string, text: string) => {
-    void navigator.clipboard?.writeText(text).catch(() => {})
+  const copy = useCallback(async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      return
+    }
     setCopiedKey(key)
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setCopiedKey(undefined), COPIED_RESET_MS)
@@ -217,7 +221,7 @@ export const BubbleShareDrawer = ({
   const selectedHash = normalizeTxHash(shareTx)
 
   return (
-    <Drawer open={isOpen} onClose={busy ? () => {} : onClose}>
+    <Drawer open={isOpen} onClose={onClose} dismissible={!busy}>
       <Box vertical gap="default">
         <Text style="20-600" align="center">
           {t.title}
@@ -283,7 +287,9 @@ export const BubbleShareDrawer = ({
                 full
                 icon={copiedKey === "result" ? "BsCheckLg" : "BsLink45Deg"}
                 text={copiedKey === "result" ? t.copied : t.copyLink}
-                onClick={() => copy("result", shareLink(shareResult.txHash))}
+                onClick={() =>
+                  void copy("result", shareLink(shareResult.txHash))
+                }
               />
               <div className={styles.inlineActions}>
                 {shareResult.permitTxHash && client && (
@@ -455,7 +461,7 @@ export const BubbleShareDrawer = ({
                   full
                   icon={copiedKey === "me" ? "BsCheckLg" : "BsCopy"}
                   text={copiedKey === "me" ? t.copied : t.copyMyAddress}
-                  onClick={() => copy("me", verifyResult.viewer)}
+                  onClick={() => void copy("me", verifyResult.viewer)}
                 />
               </div>
             )}
@@ -564,7 +570,7 @@ export const BubbleShareDrawer = ({
                     <button
                       type="button"
                       className={styles.chipButton}
-                      onClick={() => copy(key, shareLink(share.txHash))}
+                      onClick={() => void copy(key, shareLink(share.txHash))}
                     >
                       <Icon
                         name={copiedKey === key ? "BsCheckLg" : "BsLink45Deg"}

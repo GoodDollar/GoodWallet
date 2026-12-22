@@ -181,7 +181,9 @@ export const PrivateSendProgress = () => {
             </span>
             <span className={styles.stepText}>
               <Text style="14-600" color="--pv-red">
-                {t.failedTitle}
+                {flow.confirmationPending
+                  ? t.stillConfirmingTitle
+                  : t.failedTitle}
               </Text>
               <Text style="12-400" color="text-soft">
                 {flow.error}

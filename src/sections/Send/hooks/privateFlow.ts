@@ -59,6 +59,8 @@ type PrivateFlowState = {
   preparing: string | undefined
   /** Human-readable failure message; never a raw RPC payload. */
   error: string | undefined
+  /** The failure is a confirmation timeout: the broadcast transfer may still confirm. */
+  confirmationPending: boolean
   explorerUrl: string | undefined
   /**
    * Set with the receipt: whether the amount the transfer moved was read back. `false` means the transfer is
@@ -77,6 +79,7 @@ const initialState = (): PrivateFlowState => ({
   seenKinds: [],
   preparing: undefined,
   error: undefined,
+  confirmationPending: false,
   explorerUrl: undefined,
   amountVerified: undefined,
 })
@@ -91,9 +94,19 @@ export const openPrivateReview = () => {
   privateFlow.error = undefined
 }
 
-/** Back to the Send form (the form keeps its values); ignored while a step is running. */
+/**
+ * Back to the Send form; ignored while a step is running. The form keeps its values, unless a transfer was broadcast
+ * and its outcome is still unknown (e.g. its confirmation timed out): it may yet go through, so the same send must not
+ * be one Confirm away from being signed a second time.
+ */
 export const resetPrivateFlow = () => {
   if (privateFlow.isRunning) return
+  if (
+    privateFlow.stage === "progress" &&
+    privateFlow.hashes.confidentialTransfer
+  ) {
+    resetFormData()
+  }
   Object.assign(privateFlow, initialState())
 }
 

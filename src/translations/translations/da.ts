@@ -344,7 +344,9 @@ const da: TypedTranslations = {
       // Trin 2: Gennemse
       reviewTitle: "Gennemse privat afsendelse",
       privacyOn: "Privatliv: TIL",
-      detailsHidden: "Detaljer skjult on-chain",
+      detailsHidden: "Beløbet er krypteret on-chain",
+      shieldVisibleNote: (amount) =>
+        `At beskytte ${amount} først er en offentlig transaktion: det beløb er synligt on-chain. Den private overførsel bagefter er ikke.`,
       stepsBadge: (count) => (count === 1 ? "1 trin" : `${count} trin`),
       oneStepNote: "Kun 1 trin, når din private saldo allerede dækker beløbet",
       approvalNote: (symbol) =>
@@ -385,6 +387,7 @@ const da: TypedTranslations = {
       statusInProgress: "I gang",
       statusFailed: "Fejlede",
       failedTitle: "Den private afsendelse gik ikke igennem",
+      stillConfirmingTitle: "Bekræftes stadig",
       nothingSentError:
         "Intet blev sendt: din private saldo dækkede ikke beløbet. Prøv igen for at sende det.",
       replacedError:

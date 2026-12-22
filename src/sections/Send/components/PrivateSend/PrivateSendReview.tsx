@@ -199,6 +199,11 @@ export const PrivateSendReview = () => {
           <div className={styles.note}>
             <Icon name="BsInfoCircle" size="small" />
             <Box vertical gap="small" align="start">
+              {shieldAmountText && (
+                <Text style="12-400" color="text-secondary">
+                  {t.shieldVisibleNote(shieldAmountText)}
+                </Text>
+              )}
               <Text style="12-400" color="text-secondary">
                 {t.oneStepNote}
               </Text>

@@ -38,9 +38,14 @@ type State = {
 }
 const state = () => captured.state as State
 
-const makeToken = (chainId: number, address: string): TokenIdentifier => ({
+const makeToken = (
+  chainId: number,
+  address: string,
+  decimals = 18,
+): TokenIdentifier & { decimals: number } => ({
   chainId,
   address,
+  decimals,
   isEqual: (other) =>
     other.chainId === chainId &&
     other.address.toLowerCase() === address.toLowerCase(),
@@ -50,6 +55,7 @@ const CELO_GD = makeToken(42220, "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A")
 const CELO_USDC_LOWER = makeToken(
   42220,
   "0xcebA9300f2b948710d2653dD7B07f33A8B32118C".toLowerCase(),
+  6,
 )
 const CELO_CUSD = makeToken(42220, "0x765DE816845861e75A25fCA122bb6898B8B1282a")
 const FUSE_GD = makeToken(122, "0x495d133B938596C9984d462F007B676bDc57eCEC")
@@ -88,6 +94,18 @@ describe("Send form isPrivate flag", () => {
       setIsPrivate(true)
       expect(state().isPrivate).toBe(false)
     }
+  })
+
+  it("fails closed when the token's decimals disagree with the Bubble config", () => {
+    const misconfigured = makeToken(42220, CELO_USDC_LOWER.address, 18)
+    setTokenId(misconfigured)
+    setIsPrivate(true)
+    expect(state().isPrivate).toBe(false)
+
+    setTokenId(CELO_GD)
+    setIsPrivate(true)
+    setTokenId(misconfigured)
+    expect(state().isPrivate).toBe(false)
   })
 
   it("resets when switching to an unsupported token", () => {
