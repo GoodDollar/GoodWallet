@@ -5,6 +5,27 @@
  * No React, store or network dependencies, so everything here is unit-testable.
  */
 import type { PrivateSendStepKind } from "@/lib/soda/client"
+import { type BubbleToken, findBubbleToken } from "@/lib/soda/config"
+
+// ---------------------------------------------------------------------------
+// Token support
+// ---------------------------------------------------------------------------
+
+/**
+ * The Bubble token `token` can be sent through privately; undefined when it is not wrapped by Bubble.
+ *
+ * Fails closed when the wallet's token list and the Bubble config disagree on the decimals. They describe the same
+ * ERC-20, and Send passes amounts between the two without converting, so a mismatch means one of them is wrong and
+ * every private amount would be off by a power of ten. The token is then treated as not supported.
+ */
+export const sendableBubbleToken = (
+  token: { chainId: number; address: string; decimals: number } | undefined,
+): BubbleToken | undefined => {
+  const found = findBubbleToken(token?.chainId, token?.address)
+  return found && token && found.underlyingDecimals === token.decimals
+    ? found
+    : undefined
+}
 
 // ---------------------------------------------------------------------------
 // Readiness (1 step vs 2 steps)
@@ -59,17 +80,6 @@ export const getShieldDeficit = ({
 // ---------------------------------------------------------------------------
 // Balance sources + send limit
 // ---------------------------------------------------------------------------
-
-/** Converts an amount between two decimal precisions (e.g. Bubble underlying units -> wallet token units). */
-export const rescaleUnits = (
-  value: bigint,
-  fromDecimals: number,
-  toDecimals: number,
-): bigint => {
-  const diff = toDecimals - fromDecimals
-  if (diff === 0) return value
-  return diff > 0 ? value * 10n ** BigInt(diff) : value / 10n ** BigInt(-diff)
-}
 
 export type PublicBalanceSources = {
   /** GoodWallet's own live ERC-20 balance (what the Home screen shows), in token units. */

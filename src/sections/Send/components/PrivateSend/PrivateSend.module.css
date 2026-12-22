@@ -763,6 +763,25 @@
   color: var(--pv-cyan);
 }
 
+/* Confirmed on chain, but the moved amount could not be read back: amber, not the verified cyan. */
+.receiptBadgeUnverified {
+  background: var(--pv-amber-tint);
+  border-color: var(--pv-amber-border);
+  box-shadow: none;
+  color: var(--pv-amber);
+}
+
+.unverifiedNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--pv-amber-tint);
+  border: 1px solid var(--pv-amber-border);
+}
+
 .hiddenBadge {
   display: inline-flex;
   align-items: center;

@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { CELO_CHAIN_ID } from "@/chain/chain-ids"
+import { CELO_BUBBLE } from "@/lib/soda/config"
 
 // The barrel pulls in the chain clients and app config; the token list only needs its address constants.
 vi.mock("@/ethers-utils", () => vi.importActual("@/ethers-utils/constants"))
@@ -80,5 +81,19 @@ describe("Celo fallback tokens", () => {
       BUBBLE_UNDERLYINGS.map((address) => celo.get(address)?.symbol),
     ).toEqual(["USDC", "USD₮", "WETH", "WBTC"])
     expect(celo.get(CUSD)?.symbol).toBe("cUSD")
+  })
+
+  // Private Send passes amounts between the wallet token and its Bubble wrapper without converting (see
+  // `sendableBubbleToken`), which is only right while both configs give the same ERC-20 the same decimals.
+  it("lists every configured Bubble token with the decimals of the Bubble config", async () => {
+    const celo = await loadCeloTokens("true")
+    expect(CELO_BUBBLE.chainId).toBe(CELO_CHAIN_ID)
+    expect(CELO_BUBBLE.tokens.length).toBeGreaterThan(0)
+    for (const token of CELO_BUBBLE.tokens) {
+      expect(
+        celo.get(token.underlying)?.decimals,
+        `${token.underlyingSymbol} (${token.underlying})`,
+      ).toBe(token.underlyingDecimals)
+    }
   })
 })

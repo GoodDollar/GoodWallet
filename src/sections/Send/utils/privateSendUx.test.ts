@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
+// Bubble privacy is off by default (CI never sets the flag); the token lookup needs it on.
+vi.mock("@/lib/soda/flags", () => ({ BUBBLE_PRIVACY_ENABLED: true }))
+
+import { CELO_BUBBLE } from "@/lib/soda/config"
 import en from "@/translations/translations/en"
 
 import {
@@ -10,8 +14,8 @@ import {
   getPrivateSendStepKinds,
   getShieldDeficit,
   mergeStepKinds,
-  rescaleUnits,
   resolvePublicBalance,
+  sendableBubbleToken,
 } from "./privateSendUx"
 
 const copy = en.bubble.privateSend
@@ -151,11 +155,51 @@ describe("resolvePublicBalance", () => {
   })
 })
 
-describe("rescaleUnits", () => {
-  it("converts between decimal precisions", () => {
-    expect(rescaleUnits(10n * G, 18, 18)).toBe(10n * G)
-    expect(rescaleUnits(10n * 10n ** 6n, 6, 18)).toBe(10n * G)
-    expect(rescaleUnits(10n * G, 18, 2)).toBe(1000n)
+describe("sendableBubbleToken", () => {
+  const walletToken = (
+    token: (typeof CELO_BUBBLE.tokens)[number],
+    decimals = token.underlyingDecimals,
+  ) => ({ chainId: token.chainId, address: token.underlying, decimals })
+
+  it("returns the Bubble token when the wallet token has the same decimals", () => {
+    for (const token of CELO_BUBBLE.tokens) {
+      expect(sendableBubbleToken(walletToken(token))).toBe(token)
+      expect(
+        sendableBubbleToken({
+          ...walletToken(token),
+          address: token.underlying.toLowerCase(),
+        }),
+      ).toBe(token)
+    }
+  })
+
+  it("fails closed when the wallet token's decimals differ from the Bubble config", () => {
+    for (const token of CELO_BUBBLE.tokens) {
+      for (const decimals of [
+        token.underlyingDecimals - 1,
+        token.underlyingDecimals + 1,
+        0,
+      ]) {
+        expect(
+          sendableBubbleToken(walletToken(token, decimals)),
+        ).toBeUndefined()
+      }
+    }
+  })
+
+  it("is undefined for a token Bubble does not wrap, another chain, or no token", () => {
+    const [gd] = CELO_BUBBLE.tokens
+    expect(
+      sendableBubbleToken({
+        chainId: gd.chainId,
+        address: "0x765DE816845861e75A25fCA122bb6898B8B1282a",
+        decimals: 18,
+      }),
+    ).toBeUndefined()
+    expect(
+      sendableBubbleToken({ ...walletToken(gd), chainId: 1 }),
+    ).toBeUndefined()
+    expect(sendableBubbleToken(undefined)).toBeUndefined()
   })
 })
 

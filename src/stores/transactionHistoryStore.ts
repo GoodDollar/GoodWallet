@@ -7,7 +7,11 @@ import type { Tx } from "@/hooks/useLedger/types"
 import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import type { Addresses } from "@/login"
 
-import { loadLocalActivity, saveLocalActivity } from "./localActivity"
+import {
+  loadLocalActivity,
+  removeLocalActivity,
+  saveLocalActivity,
+} from "./localActivity"
 
 const REFRESH_INTERVAL_MS = 1000 * 60 * 10 // 10 minutes
 const internalTxs = new Map<number, Tx[]>()
@@ -22,6 +26,7 @@ type ActivityHistoryStore = {
     force?: boolean,
   ) => Promise<void>
   addPropagatingTx: (tx: Tx) => void
+  removePropagatingTx: (tx: Tx) => void
 }
 
 /**
@@ -69,6 +74,25 @@ const addPropagatingTx = (tx: Tx) => {
     externalTxsForChain,
   )
   activityHistoryStore.perChain.set(tx.chainId, combinedTxsForChain)
+}
+
+/**
+ * Takes back an entry added with `addPropagatingTx` whose transaction turned out not to have happened: it was
+ * replaced by another transaction, reverted, or (a private transfer) moved nothing. Pass the entry that was added;
+ * it is matched by chain and hash, and also removed from this device's stored private activity.
+ */
+const removePropagatingTx = (tx: Tx) => {
+  const isOther = (other: Tx) =>
+    other.hash.toLowerCase() !== tx.hash.toLowerCase()
+  const internalTxsForChain = internalTxs.get(tx.chainId)
+  if (internalTxsForChain) {
+    internalTxs.set(tx.chainId, internalTxsForChain.filter(isOther))
+  }
+  if (BUBBLE_PRIVACY_ENABLED && tx.isPrivate) removeLocalActivity(tx)
+  const txsForChain = activityHistoryStore.perChain.get(tx.chainId)
+  if (txsForChain?.some((other) => !isOther(other))) {
+    activityHistoryStore.perChain.set(tx.chainId, txsForChain.filter(isOther))
+  }
 }
 
 const refreshHistory = async (
@@ -142,6 +166,7 @@ export const activityHistoryStore = proxy<ActivityHistoryStore>({
   isLoading: false,
   refreshHistory: refreshHistory,
   addPropagatingTx: addPropagatingTx,
+  removePropagatingTx: removePropagatingTx,
 })
 
 /**

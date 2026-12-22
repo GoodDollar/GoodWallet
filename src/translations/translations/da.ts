@@ -385,9 +385,18 @@ const da: TypedTranslations = {
       statusInProgress: "I gang",
       statusFailed: "Fejlede",
       failedTitle: "Den private afsendelse gik ikke igennem",
+      nothingSentError:
+        "Intet blev sendt: din private saldo dækkede ikke beløbet. Prøv igen for at sende det.",
+      replacedError:
+        "En anden transaktion fra din wallet erstattede denne, før den blev bekræftet, så intet blev sendt. Prøv igen for at sende det.",
+      mismatchError:
+        "Den bekræftede transaktion kunne ikke genkendes som denne private overførsel, så den vises ikke som sendt. Tjek den i explorer, før du sender igen.",
       retry: "Prøv igen",
       // Trin 4: Kvittering
       sentPrivately: "Sendt privat",
+      sentUnverified: "Sendt · beløbet er ikke kontrolleret",
+      unverifiedNote:
+        "Overførslen er bekræftet på netværket, men det flyttede beløb kunne ikke læses tilbage og kontrolleres. Tjek din private saldo, før du sender igen.",
       whatHappened: "Hvad skete der",
       networkFeePaid: "Betalt netværksgebyr",
       done: "Færdig",

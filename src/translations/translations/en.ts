@@ -384,9 +384,18 @@ const en: TypedTranslations = {
       statusInProgress: "In progress",
       statusFailed: "Failed",
       failedTitle: "Private send didn't go through",
+      nothingSentError:
+        "Nothing was sent: your private balance did not cover this amount. Retry to send it again.",
+      replacedError:
+        "Another transaction from your wallet replaced this one before it confirmed, so nothing was sent. Retry to send it again.",
+      mismatchError:
+        "The confirmed transaction could not be recognised as this private transfer, so it is not shown as sent. Check it on the explorer before sending again.",
       retry: "Retry",
       // Step 4: Receipt
       sentPrivately: "Sent privately",
+      sentUnverified: "Sent · amount not verified",
+      unverifiedNote:
+        "The transfer is confirmed on the network, but the amount it moved could not be read back to verify it. Check your private balance before sending again.",
       whatHappened: "What happened",
       networkFeePaid: "Network fee paid",
       done: "Done",

@@ -33,8 +33,9 @@ export const localActivityKey = (chainId: number, account: string) =>
   `${LOCAL_ACTIVITY_PREFIX}${chainId}:${account.toLowerCase()}`
 
 /** The wallet whose history the entry belongs to: the sender of outgoing entries, the receiver of incoming ones. */
-export const localActivityOwner = (tx: Tx) =>
-  tx.txDirection === TxDirection.INCOMING ? tx.to : tx.from
+export const localActivityOwner = (
+  tx: Pick<Tx, "from" | "to" | "txDirection">,
+) => (tx.txDirection === TxDirection.INCOMING ? tx.to : tx.from)
 
 const isTx = (value: unknown): value is Tx => {
   if (!value || typeof value !== "object") return false
@@ -141,5 +142,28 @@ export const saveLocalActivity = (tx: Tx) => {
     store.setItem(key, serializeLocalActivity(merged))
   } catch {
     // Quota exceeded or storage blocked: the entry lasts for this page only.
+  }
+}
+
+/**
+ * Removes the entry with `tx`'s hash from its owner's stored list: for an entry recorded at broadcast whose
+ * transaction turned out not to have happened (replaced, reverted, moved nothing). No-op without storage.
+ */
+export const removeLocalActivity = (
+  tx: Pick<Tx, "chainId" | "hash" | "from" | "to" | "txDirection">,
+) => {
+  const owner = localActivityOwner(tx)
+  const store = storage()
+  if (!owner || !store) return
+  const key = localActivityKey(tx.chainId, owner)
+  try {
+    const existing = parseLocalActivity(store.getItem(key))
+    const needle = tx.hash.toLowerCase()
+    const kept = existing.filter((entry) => entry.hash.toLowerCase() !== needle)
+    if (kept.length === existing.length) return
+    if (kept.length) store.setItem(key, serializeLocalActivity(kept))
+    else store.removeItem(key)
+  } catch {
+    // Storage blocked: nothing was readable, so there is nothing to remove.
   }
 }
