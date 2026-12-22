@@ -40,6 +40,7 @@ const EVENTS: Record<string, string> = {
   UnwrapRequested: "UnwrapRequested(address,bytes32,bytes32)",
   UnwrapFinalized: "UnwrapFinalized(address,bytes32,bytes32,uint256)",
   UnwrapParked: "UnwrapParked(address,bytes32,address,uint256)",
+  UnwrapClaimed: "UnwrapClaimed(address,bytes32,uint256)",
 }
 
 describe("CONFIDENTIAL_TOKEN_ABI", () => {

@@ -2,15 +2,18 @@ import {
   type Address,
   bytesToHex,
   concatBytes,
+  concatHex,
   decodeAbiParameters,
   decodeFunctionData,
   encodeAbiParameters,
   encodeEventTopics,
   getAddress,
+  type Hash,
   type Hex,
   keccak256,
   type Log,
   pad,
+  TransactionNotFoundError,
   toHex,
 } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -48,10 +51,17 @@ import type { EVMSigner } from "@/login/types"
 
 import { CONFIDENTIAL_TOKEN_ABI, ERC20_ABI } from "./abi"
 import {
+  BubbleKeyClearedError,
+  BubbleLockedError,
   type BubbleStep,
+  ConfidentialTransferMismatchError,
   FALLBACK_GAS,
   getSodaClient,
+  NothingSentError,
+  type PrivateSendPhase,
   SodaClient,
+  TransactionReplacedError,
+  type UnwrapRequestInfo,
 } from "./client"
 import { CELO_BUBBLE } from "./config"
 import {
@@ -65,7 +75,11 @@ import {
 } from "./crypto"
 import { BroadcastOutcomeUnknownError } from "./errors"
 import { TYPICAL_GAS } from "./fees"
-import type { UserKeyStore } from "./keyStore"
+import {
+  clearBubbleKeys,
+  createSessionKeyStore,
+  type UserKeyStore,
+} from "./keyStore"
 import type { BubbleProxyClient } from "./proxy"
 
 const ALL_ABI = [...CONFIDENTIAL_TOKEN_ABI, ...ERC20_ABI]
@@ -299,6 +313,31 @@ const makeClient = (onboarded = true) => {
 const setPrivate = (value: bigint) =>
   chain.plaintexts.set(BALANCE_HANDLE, value)
 
+const REPLACEMENT_HASH = pad("0xdead", { size: 32 }) as Hash
+
+/**
+ * The next receipt wait resolves the way viem does when another transaction with the same sender and nonce was
+ * mined: `onReplaced` fires and the receipt is the replacement's (a success, under another hash). By default it
+ * carries what a second private send to the same recipient would: a matching ConfidentialTransfer event.
+ */
+const replaceNextReceipt = (
+  reason: "replaced" | "repriced" | "cancelled",
+  logs: Log[] = [transferLog(TRANSFER_HANDLE)],
+) =>
+  mocks.publicClient.waitForTransactionReceipt.mockImplementationOnce(
+    async ({ onReplaced }) => {
+      onReplaced?.({ reason })
+      return {
+        status: "success",
+        logs,
+        blockNumber: RECEIPT_BLOCK,
+        transactionHash: REPLACEMENT_HASH,
+        from: ACCOUNT.toLowerCase(),
+        to: TOKEN.confidential.toLowerCase(),
+      }
+    },
+  )
+
 /** A plan step the node could not simulate: fallback gas limit, typical expected gas. */
 const fallbackStep = (kind: "approve" | "wrap" | "confidentialTransfer") => ({
   kind,
@@ -410,6 +449,74 @@ describe("onboarding", () => {
     expect(client.isOnboarded()).toBe(false)
   }, 30_000)
 
+  describe("keys cleared while unlocking (logout / lock)", () => {
+    /** Runs `clear` once the proxy has answered, i.e. right before the client would store the key. */
+    const clearAfterProxyAnswers = (clear: () => void) => {
+      fakeProxyOnboard(randomBytes(16))
+      const answer = proxy.onboard.getMockImplementation() as (
+        input: unknown,
+      ) => Promise<Uint8Array>
+      proxy.onboard.mockImplementation(async (input: unknown) => {
+        const shares = await answer(input)
+        clear()
+        return shares
+      })
+    }
+
+    it("throws instead of storing the key when the session keys are cleared mid-unlock", async () => {
+      const store = createSessionKeyStore("client-test-env")
+      const client = new SodaClient({
+        signer,
+        proxy: proxy as unknown as BubbleProxyClient,
+        keyStore: store,
+      })
+      // What logout does (storage.ts): nothing is stored yet, so it has nothing to remove.
+      clearAfterProxyAnswers(clearBubbleKeys)
+
+      const error = await client.ensureOnboarded().catch((e) => e)
+      expect(error).toBeInstanceOf(BubbleKeyClearedError)
+      expect(error.message).toBe(
+        "Unlock cancelled: your private balance keys were cleared.",
+      )
+      // The key is not put back after the clear, and the call did not resolve as if unlocked.
+      expect(store.get(42220, ACCOUNT)).toBeNull()
+      expect(client.isOnboarded()).toBe(false)
+    }, 30_000)
+
+    it("throws when forgetKey runs mid-unlock, with an injected key store too", async () => {
+      const client = makeClient(false)
+      clearAfterProxyAnswers(() => client.forgetKey())
+      await expect(client.ensureOnboarded()).rejects.toBeInstanceOf(
+        BubbleKeyClearedError,
+      )
+      expect(keyStore.data.size).toBe(0)
+      expect(client.isOnboarded()).toBe(false)
+    }, 30_000)
+
+    it("does not send the signature to the proxy when the keys were cleared while signing", async () => {
+      const client = makeClient(false)
+      signer.signMessage.mockImplementationOnce(async () => {
+        client.forgetKey()
+        return bytesToHex(new Uint8Array(65).fill(0xab))
+      })
+      await expect(client.ensureOnboarded()).rejects.toBeInstanceOf(
+        BubbleKeyClearedError,
+      )
+      expect(proxy.onboard).not.toHaveBeenCalled()
+      expect(client.isOnboarded()).toBe(false)
+    }, 30_000)
+
+    it("a clear before the unlock starts does not block it", async () => {
+      const aesKey = randomBytes(16)
+      fakeProxyOnboard(aesKey)
+      const client = makeClient(false)
+      client.forgetKey()
+      clearBubbleKeys()
+      await client.ensureOnboarded()
+      expect(keyStore.get(42220, ACCOUNT)).toBe(keyBytesToHex(aesKey))
+    }, 30_000)
+  })
+
   it("forgetKey removes the key", () => {
     const client = makeClient()
     expect(client.isOnboarded()).toBe(true)
@@ -467,8 +574,30 @@ describe("reads", () => {
   })
 
   it("decryptHandle requires a key", async () => {
-    await expect(makeClient(false).decryptHandle(5n)).rejects.toThrow(
-      "Unlock your private balance first.",
+    const error = await makeClient(false)
+      .decryptHandle(5n)
+      .catch((e) => e)
+    expect(error).toBeInstanceOf(BubbleLockedError)
+    expect(error.message).toBe("Unlock your private balance first.")
+    expect(proxy.encryptToUser).not.toHaveBeenCalled()
+  })
+
+  it("readPrivateBalance throws when the key is cleared mid-read, instead of answering null or 0", async () => {
+    setPrivate(42n)
+    const client = makeClient()
+    mocks.publicClient.readContract.mockImplementationOnce(async () => {
+      client.forgetKey()
+      return pad(toHex(BALANCE_HANDLE), { size: 32 })
+    })
+    await expect(client.readPrivateBalance(TOKEN)).rejects.toBeInstanceOf(
+      BubbleLockedError,
+    )
+  })
+
+  it("propagates a failed private read instead of reporting a balance", async () => {
+    // No plaintext registered for the handle: the proxy fake rejects.
+    await expect(makeClient().readPrivateBalance(TOKEN)).rejects.toThrow(
+      /unknown handle/,
     )
   })
 
@@ -605,6 +734,7 @@ describe("planPrivateSend", () => {
   it("treats a not-onboarded account as having no private balance", async () => {
     chain.publicBalance = 100n
     const plan = await makeClient(false).planPrivateSend(TOKEN, RECIPIENT, 50n)
+    // Unknown, not zero: the plan reports `null` and previews a full shield; sendConfidential re-reads after unlock.
     expect(plan.privateBalance).toBeNull()
     expect(plan.deficit).toBe(50n)
     expect(plan.needsApproval).toBe(true)
@@ -931,6 +1061,540 @@ describe("sendConfidential", () => {
     )
     await expect(trxMinedPromise).rejects.toThrow(/failed on chain/)
   })
+
+  it("reports the phases of a verified transfer, ending in done + verified", async () => {
+    setPrivate(100n)
+    chain.plaintexts.set(TRANSFER_HANDLE, 60n)
+    chain.receiptLogs.confidentialTransfer = [transferLog(TRANSFER_HANDLE)]
+    const phases: PrivateSendPhase[] = []
+    const { hash, trxMinedPromise } = await makeClient().sendConfidential(
+      TOKEN,
+      RECIPIENT,
+      60n,
+      { onPhase: (phase) => phases.push(phase) },
+    )
+    await expect(trxMinedPromise).resolves.toMatchObject({
+      status: "moved",
+      sentAmount: 60n,
+      hash,
+    })
+    expect(phases).toEqual([
+      { kind: "confidentialTransfer", status: "signing" },
+      { kind: "confidentialTransfer", status: "confirming", hash },
+      { kind: "confidentialTransfer", status: "verifying", hash },
+      {
+        kind: "confidentialTransfer",
+        status: "done",
+        hash,
+        fee: undefined,
+        verified: true,
+      },
+    ])
+  })
+
+  it("resolves as unverified (not as a verified amount) when the read-back fails", async () => {
+    setPrivate(100n)
+    // The transfer handle has no plaintext: the proxy fake rejects the read-back.
+    chain.receiptLogs.confidentialTransfer = [transferLog(TRANSFER_HANDLE)]
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const phases: PrivateSendPhase[] = []
+    const { trxMinedPromise } = await makeClient().sendConfidential(
+      TOKEN,
+      RECIPIENT,
+      60n,
+      { onPhase: (phase) => phases.push(phase) },
+    )
+    await expect(trxMinedPromise).resolves.toMatchObject({
+      status: "unverified",
+      sentAmount: null,
+    })
+    expect(phases.at(-1)).toMatchObject({ status: "done", verified: false })
+    warn.mockRestore()
+  })
+
+  it("rejects the mined promise when another transaction replaced the transfer, despite its green receipt", async () => {
+    setPrivate(100n)
+    chain.plaintexts.set(TRANSFER_HANDLE, 60n)
+    chain.receiptLogs.confidentialTransfer = [transferLog(TRANSFER_HANDLE)]
+    replaceNextReceipt("replaced")
+    const phases: PrivateSendPhase[] = []
+    const { hash, trxMinedPromise } = await makeClient().sendConfidential(
+      TOKEN,
+      RECIPIENT,
+      60n,
+      { onPhase: (phase) => phases.push(phase) },
+    )
+    const error = await trxMinedPromise.catch((e) => e)
+    expect(error).toBeInstanceOf(TransactionReplacedError)
+    expect(error).toMatchObject({ hash, replacementHash: REPLACEMENT_HASH })
+    expect(phases.map((phase) => phase.status)).toEqual([
+      "signing",
+      "confirming",
+    ])
+  })
+
+  describe("locked / unknown private balance", () => {
+    it("throws before any transaction when the key is cleared right after unlocking, instead of shielding the full amount", async () => {
+      // Enough public funds for the auto-shield a `null ?? 0n` balance would trigger.
+      chain.publicBalance = 100n
+      chain.allowance = 100n
+      setPrivate(100n)
+      const client = makeClient()
+      // The key is there for ensureOnboarded and gone (logout) by the time the balance is read.
+      vi.spyOn(keyStore, "get")
+        .mockReturnValueOnce(AES_KEY_HEX)
+        .mockReturnValue(null)
+
+      const error = await client
+        .sendConfidential(TOKEN, RECIPIENT, 60n)
+        .catch((e) => e)
+      expect(error).toBeInstanceOf(BubbleLockedError)
+      expect(error.message).toBe("Unlock your private balance first.")
+      expect(mocks.sendTx).not.toHaveBeenCalled()
+      expect(proxy.encryptToUser).not.toHaveBeenCalled()
+    })
+
+    it("propagates a failed balance read instead of treating it as zero and shielding", async () => {
+      chain.publicBalance = 100n
+      chain.allowance = 100n
+      // No plaintext for the balance handle: the decrypt fails.
+      await expect(
+        makeClient().sendConfidential(TOKEN, RECIPIENT, 60n),
+      ).rejects.toThrow(/unknown handle/)
+      expect(mocks.sendTx).not.toHaveBeenCalled()
+    })
+
+    it("a real zero private balance still auto-shields the whole amount", async () => {
+      chain.publicBalance = 100n
+      chain.allowance = 100n
+      setPrivate(0n)
+      chain.plaintexts.set(TRANSFER_HANDLE, 60n)
+      chain.receiptLogs.confidentialTransfer = [transferLog(TRANSFER_HANDLE)]
+      const result = await makeClient().sendConfidential(TOKEN, RECIPIENT, 60n)
+      expect(result.shieldedAmount).toBe(60n)
+      expect(sentKinds()).toEqual(["wrap", "confidentialTransfer"])
+    })
+
+    it("throws when the key is cleared during the auto-shield, without sending the transfer", async () => {
+      chain.publicBalance = 100n
+      chain.allowance = 100n
+      setPrivate(30n)
+      const client = makeClient()
+      mocks.sendTx.mockImplementationOnce(async () => {
+        client.forgetKey()
+        const hash = pad("0x77", { size: 32 })
+        chain.sent.push({
+          hash,
+          to: TOKEN.confidential,
+          functionName: "wrap",
+          args: [],
+          gasLimit: 0n,
+        })
+        return { hash, trxMinedPromise: Promise.resolve() }
+      })
+      await expect(
+        client.sendConfidential(TOKEN, RECIPIENT, 50n),
+      ).rejects.toBeInstanceOf(BubbleLockedError)
+      expect(sentKinds()).toEqual(["wrap"])
+    })
+  })
+})
+
+describe("confirmConfidentialTransfer (resume / Retry of a broadcast transfer)", () => {
+  const TRANSFER_HASH = pad("0xfeed", { size: 32 }) as Hash
+
+  /** The next receipt wait answers for a confidential transfer this account broadcast earlier. */
+  const minedTransfer = (
+    overrides: Record<string, unknown> = {},
+    replaced?: "replaced" | "repriced" | "cancelled",
+  ) =>
+    mocks.publicClient.waitForTransactionReceipt.mockImplementationOnce(
+      async ({ hash, onReplaced }) => {
+        if (replaced) onReplaced?.({ reason: replaced })
+        return {
+          status: "success",
+          logs: [transferLog(TRANSFER_HANDLE)],
+          blockNumber: RECEIPT_BLOCK,
+          transactionHash: replaced ? REPLACEMENT_HASH : hash,
+          from: ACCOUNT.toLowerCase(),
+          to: TOKEN.confidential.toLowerCase(),
+          gasUsed: 50_000n,
+          effectiveGasPrice: 2n,
+          ...overrides,
+        }
+      },
+    )
+
+  it("moved: verifies the amount without signing or broadcasting anything", async () => {
+    chain.plaintexts.set(TRANSFER_HANDLE, 60n)
+    minedTransfer()
+    const phases: PrivateSendPhase[] = []
+    const result = await makeClient().confirmConfidentialTransfer(
+      TOKEN,
+      RECIPIENT.toLowerCase(),
+      TRANSFER_HASH,
+      (phase) => phases.push(phase),
+    )
+    expect(result).toMatchObject({
+      status: "moved",
+      sentAmount: 60n,
+      hash: TRANSFER_HASH,
+      fee: 100_000n,
+    })
+    expect(mocks.publicClient.waitForTransactionReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: TRANSFER_HASH }),
+    )
+    expect(phases).toEqual([
+      {
+        kind: "confidentialTransfer",
+        status: "verifying",
+        hash: TRANSFER_HASH,
+      },
+      {
+        kind: "confidentialTransfer",
+        status: "done",
+        hash: TRANSFER_HASH,
+        fee: 100_000n,
+        verified: true,
+      },
+    ])
+    expect(mocks.sendTx).not.toHaveBeenCalled()
+    expect(signer.signTransaction).not.toHaveBeenCalled()
+    expect(signer.signMessage).not.toHaveBeenCalled()
+  })
+
+  it("zero-move: a Retry cannot turn a transfer that moved nothing into a success", async () => {
+    chain.plaintexts.set(TRANSFER_HANDLE, 0n)
+    minedTransfer()
+    const phases: PrivateSendPhase[] = []
+    await expect(
+      makeClient().confirmConfidentialTransfer(
+        TOKEN,
+        RECIPIENT,
+        TRANSFER_HASH,
+        (phase) => phases.push(phase),
+      ),
+    ).rejects.toBeInstanceOf(NothingSentError)
+    expect(phases.map((phase) => phase.status)).toEqual(["verifying"])
+  })
+
+  it("replaced: rejects even though the replacement is a green transfer to the same recipient", async () => {
+    chain.plaintexts.set(TRANSFER_HANDLE, 60n)
+    minedTransfer({}, "replaced")
+    const error = await makeClient()
+      .confirmConfidentialTransfer(TOKEN, RECIPIENT, TRANSFER_HASH)
+      .catch((e) => e)
+    expect(error).toBeInstanceOf(TransactionReplacedError)
+    expect(error).toMatchObject({
+      hash: TRANSFER_HASH,
+      replacementHash: REPLACEMENT_HASH,
+      reason: "replaced",
+    })
+    expect(proxy.encryptToUser).not.toHaveBeenCalled()
+  })
+
+  it("repriced: confirms the mined copy under its own hash", async () => {
+    chain.plaintexts.set(TRANSFER_HANDLE, 60n)
+    minedTransfer({}, "repriced")
+    await expect(
+      makeClient().confirmConfidentialTransfer(TOKEN, RECIPIENT, TRANSFER_HASH),
+    ).resolves.toMatchObject({
+      status: "moved",
+      sentAmount: 60n,
+      hash: REPLACEMENT_HASH,
+    })
+  })
+
+  it("unverified: confirmed, but the amount cannot be read back right now", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    minedTransfer()
+    proxy.encryptToUser.mockRejectedValueOnce(new Error("proxy down"))
+    await expect(
+      makeClient().confirmConfidentialTransfer(TOKEN, RECIPIENT, TRANSFER_HASH),
+    ).resolves.toMatchObject({ status: "unverified", sentAmount: null })
+    warn.mockRestore()
+  })
+
+  it("unverified: confirmed while the account is locked", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    minedTransfer()
+    await expect(
+      makeClient(false).confirmConfidentialTransfer(
+        TOKEN,
+        RECIPIENT,
+        TRANSFER_HASH,
+      ),
+    ).resolves.toMatchObject({ status: "unverified", sentAmount: null })
+    expect(warn.mock.calls[0][1]).toBeInstanceOf(BubbleLockedError)
+    warn.mockRestore()
+  })
+
+  it.each([
+    ["another account's transaction", { from: RECIPIENT }, "sender"],
+    ["a transaction to another contract", { to: TOKEN.underlying }, "contract"],
+    [
+      "a transfer to someone else",
+      { logs: [transferLog(TRANSFER_HANDLE, { to: ACCOUNT })] },
+      "eventMissing",
+    ],
+  ])("rejects %s", async (_name, overrides, reason) => {
+    minedTransfer(overrides)
+    const error = await makeClient()
+      .confirmConfidentialTransfer(TOKEN, RECIPIENT, TRANSFER_HASH)
+      .catch((e) => e)
+    expect(error).toBeInstanceOf(ConfidentialTransferMismatchError)
+    expect(error.reason).toBe(reason)
+    expect(proxy.encryptToUser).not.toHaveBeenCalled()
+  })
+
+  it("rejects a reverted transfer", async () => {
+    minedTransfer({ status: "reverted", logs: [] })
+    await expect(
+      makeClient().confirmConfidentialTransfer(TOKEN, RECIPIENT, TRANSFER_HASH),
+    ).rejects.toThrow(/failed on chain/)
+  })
+
+  it("validates the recipient before waiting", async () => {
+    await expect(
+      makeClient().confirmConfidentialTransfer(TOKEN, "bob.eth", TRANSFER_HASH),
+    ).rejects.toThrow("Enter a valid recipient address.")
+    expect(mocks.publicClient.waitForTransactionReceipt).not.toHaveBeenCalled()
+  })
+})
+
+describe("replaced transactions in the other steps", () => {
+  it("shield rejects when the wrap was replaced, and never reports it done", async () => {
+    chain.publicBalance = 100n
+    chain.allowance = 100n
+    replaceNextReceipt("replaced")
+    const phases: PrivateSendPhase[] = []
+    const error = await makeClient()
+      .shield(TOKEN, 40n, undefined, (phase) => phases.push(phase))
+      .catch((e) => e)
+    expect(error).toBeInstanceOf(TransactionReplacedError)
+    expect(error).toMatchObject({
+      hash: chain.sent[0].hash,
+      replacementHash: REPLACEMENT_HASH,
+    })
+    expect(phases.map((phase) => phase.status)).toEqual([
+      "signing",
+      "confirming",
+    ])
+  })
+
+  it("shield does not send the wrap when the approval was replaced", async () => {
+    chain.publicBalance = 100n
+    replaceNextReceipt("cancelled")
+    await expect(makeClient().shield(TOKEN, 40n)).rejects.toMatchObject({
+      name: "TransactionReplacedError",
+      reason: "cancelled",
+    })
+    expect(sentKinds()).toEqual(["approve"])
+  })
+
+  it("shield returns the mined hash of a repriced wrap", async () => {
+    chain.publicBalance = 100n
+    chain.allowance = 100n
+    replaceNextReceipt("repriced")
+    const phases: PrivateSendPhase[] = []
+    const hash = await makeClient().shield(TOKEN, 40n, undefined, (phase) =>
+      phases.push(phase),
+    )
+    expect(hash).toBe(REPLACEMENT_HASH)
+    expect(phases.at(-1)).toMatchObject({
+      kind: "wrap",
+      status: "done",
+      hash: REPLACEMENT_HASH,
+    })
+    // The nonce catch-up reads the transaction that was actually mined.
+    expect(mocks.publicClient.getTransaction).toHaveBeenCalledWith({
+      hash: REPLACEMENT_HASH,
+    })
+  })
+
+  it("claimUnwrapped rejects when the claim was replaced, so it is never reported as claimed", async () => {
+    replaceNextReceipt("replaced")
+    await expect(
+      makeClient().claimUnwrapped(TOKEN, REQUEST_ID),
+    ).rejects.toBeInstanceOf(TransactionReplacedError)
+  })
+
+  it("unshield rejects when the unwrap request was replaced", async () => {
+    replaceNextReceipt("replaced")
+    await expect(makeClient().unshield(TOKEN, 25n)).rejects.toBeInstanceOf(
+      TransactionReplacedError,
+    )
+    expect(mocks.publicClient.getContractEvents).not.toHaveBeenCalled()
+  })
+})
+
+describe("broadcast recovery (never sign a live transaction again)", () => {
+  /** ethers leaves "already known" unmapped: UNKNOWN_ERROR with the JSON-RPC error nested. */
+  const ALREADY_KNOWN = {
+    code: "UNKNOWN_ERROR",
+    error: { code: -32000, message: "already known" },
+  }
+  const signedBytes = (n: number): Hex =>
+    concatHex(["0x02f8", toHex(n, { size: 4 })])
+  const signTransaction = () => vi.mocked(signer.signTransaction)
+  let warn: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    let signedCount = 0
+    signTransaction().mockImplementation(async () => signedBytes(++signedCount))
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  })
+  afterEach(() => {
+    warn.mockRestore()
+    vi.useRealTimers()
+  })
+
+  /**
+   * The next `sendTx` signs like the real one and then throws `error`. With `live`, the node holds the signed
+   * transaction (it is recorded as sent under its real hash, so it gets a receipt).
+   */
+  const failAfterSigning = (error: unknown, { live = true } = {}) =>
+    mocks.sendTx.mockImplementationOnce(async (txSigner, gasLimit, req) => {
+      const { functionName, args } = decodeFunctionData({
+        abi: ALL_ABI,
+        data: req.data,
+      })
+      const signed = await txSigner.signTransaction({ ...req, gasLimit })
+      if (live) {
+        chain.sent.push({
+          hash: keccak256(signed),
+          to: req.to,
+          functionName,
+          args: args ?? [],
+          gasLimit,
+        })
+      }
+      throw error
+    })
+
+  const notFound = () =>
+    new TransactionNotFoundError({ hash: pad("0x00", { size: 32 }) })
+
+  const readyToShield = () => {
+    chain.publicBalance = 100n
+    chain.allowance = 100n
+  }
+
+  it("'already known' on a confidential transfer: returns the hash of the signed bytes and sends nothing else", async () => {
+    setPrivate(100n)
+    chain.plaintexts.set(TRANSFER_HANDLE, 60n)
+    chain.receiptLogs.confidentialTransfer = [transferLog(TRANSFER_HANDLE)]
+    failAfterSigning(ALREADY_KNOWN)
+
+    const result = await makeClient().sendConfidential(TOKEN, RECIPIENT, 60n)
+
+    const recovered = keccak256(signedBytes(1))
+    expect(result.hash).toBe(recovered)
+    // One broadcast, one signature: the transfer is not signed again at the next nonce.
+    expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+    expect(signTransaction()).toHaveBeenCalledTimes(1)
+    expect(sentKinds()).toEqual(["confidentialTransfer"])
+    // "already known" is conclusive: the node is not even asked.
+    expect(mocks.publicClient.getTransaction).not.toHaveBeenCalled()
+
+    // The recovered hash is the one that is awaited and verified.
+    await expect(result.trxMinedPromise).resolves.toMatchObject({
+      status: "moved",
+      sentAmount: 60n,
+      hash: recovered,
+    })
+    expect(mocks.publicClient.waitForTransactionReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: recovered }),
+    )
+  })
+
+  it("'already known' on a shield step: the flow continues with the recovered hash", async () => {
+    chain.publicBalance = 100n
+    failAfterSigning(ALREADY_KNOWN)
+    const hash = await makeClient().shield(TOKEN, 40n)
+    // approve recovered from its signed bytes, then the wrap is sent normally.
+    expect(sentKinds()).toEqual(["approve", "wrap"])
+    expect(chain.sent[0].hash).toBe(keccak256(signedBytes(1)))
+    expect(hash).toBe(chain.sent[1].hash)
+    expect(mocks.sendTx).toHaveBeenCalledTimes(2)
+  })
+
+  it("'already known' raised before anything was signed cannot be recovered and is not retried", async () => {
+    readyToShield()
+    mocks.sendTx.mockRejectedValueOnce(ALREADY_KNOWN)
+    await expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(ALREADY_KNOWN)
+    expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+  })
+
+  it("a lost broadcast response: returns the hash when the node knows the transaction", async () => {
+    readyToShield()
+    failAfterSigning(new TypeError("failed to fetch"))
+    const hash = await makeClient().shield(TOKEN, 40n)
+    expect(hash).toBe(keccak256(signedBytes(1)))
+    expect(mocks.publicClient.getTransaction).toHaveBeenCalledWith({ hash })
+    expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+  })
+
+  it("stale nonce, but the signed transaction is live: waits, finds it, and does not sign again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    readyToShield()
+    failAfterSigning(new Error("nonce too low"))
+    const promise = makeClient().shield(TOKEN, 40n)
+    await flushUntil(() => mocks.sendTx.mock.calls.length === 1)
+    // Not asked before the retry delay has passed.
+    expect(mocks.publicClient.getTransaction).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    const hash = await promise
+    expect(hash).toBe(keccak256(signedBytes(1)))
+    expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+    expect(signTransaction()).toHaveBeenCalledTimes(1)
+  })
+
+  it("stale nonce and the node does not know the transaction: signs afresh, once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    readyToShield()
+    failAfterSigning(new Error("nonce too low"), { live: false })
+    mocks.publicClient.getTransaction.mockRejectedValueOnce(notFound())
+    const promise = makeClient().shield(TOKEN, 40n)
+    await flushUntil(() => mocks.sendTx.mock.calls.length === 1)
+    await vi.advanceTimersByTimeAsync(5_000)
+
+    const hash = await promise
+    expect(mocks.sendTx).toHaveBeenCalledTimes(2)
+    expect(sentKinds()).toEqual(["wrap"])
+    expect(hash).toBe(chain.sent[0].hash)
+    expect(hash).not.toBe(keccak256(signedBytes(1)))
+  })
+
+  it("a rejected transaction the node does not know is rethrown, not retried", async () => {
+    readyToShield()
+    const error = new Error("insufficient funds for gas * price + value")
+    failAfterSigning(error, { live: false })
+    mocks.publicClient.getTransaction.mockRejectedValueOnce(notFound())
+    await expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+  })
+
+  it("a failed lookup counts as not known: the original error is rethrown", async () => {
+    readyToShield()
+    const error = new Error("insufficient funds for gas * price + value")
+    failAfterSigning(error, { live: false })
+    mocks.publicClient.getTransaction.mockRejectedValueOnce(
+      new Error("HTTP request failed"),
+    )
+    await expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+  })
+
+  it("signs through the wallet signer, passing the request through unchanged", async () => {
+    readyToShield()
+    failAfterSigning(ALREADY_KNOWN)
+    await makeClient().shield(TOKEN, 40n)
+    expect(signTransaction()).toHaveBeenCalledWith(
+      expect.objectContaining({ chainId: 42220, to: TOKEN.confidential }),
+    )
+  })
 })
 
 describe("unshield", () => {
@@ -1084,6 +1748,168 @@ describe("unshield", () => {
     await expect(client.unshield(TOKEN, 0n)).rejects.toThrow("above zero")
     chain.receiptStatus.unwrap = "reverted"
     await expect(client.unshield(TOKEN, 1n)).rejects.toThrow(/failed on chain/)
+  })
+
+  it("throws when the key is cleared right after unlocking, without sending", async () => {
+    const client = makeClient()
+    vi.spyOn(keyStore, "get")
+      .mockReturnValueOnce(AES_KEY_HEX)
+      .mockReturnValue(null)
+    await expect(client.unshield(TOKEN, 25n)).rejects.toBeInstanceOf(
+      BubbleLockedError,
+    )
+    expect(mocks.sendTx).not.toHaveBeenCalled()
+  })
+
+  describe("early request report (recovery record)", () => {
+    it("reports the hash at broadcast and { hash, unwrapRequestId } before waiting for the payout", async () => {
+      const order: string[] = []
+      const onBroadcast = vi.fn((_info: { hash: Hash }) => {
+        order.push("onBroadcast")
+      })
+      const onRequestSubmitted = vi.fn((_info: UnwrapRequestInfo) => {
+        order.push("onRequestSubmitted")
+      })
+      const waitForReceipt =
+        mocks.publicClient.waitForTransactionReceipt.getMockImplementation()
+      mocks.publicClient.waitForTransactionReceipt.mockImplementation(
+        async (args) => {
+          order.push("receipt")
+          return waitForReceipt?.(args)
+        },
+      )
+      // The MPC payout does not arrive until the test releases it.
+      let releasePayout = () => {}
+      const payout = new Promise<void>((resolve) => {
+        releasePayout = resolve
+      })
+      mocks.publicClient.getContractEvents.mockImplementation(
+        async ({ eventName }) => {
+          order.push("payoutPoll")
+          await payout
+          return eventName === "UnwrapFinalized"
+            ? [{ args: { cleartextAmount: 25n } }]
+            : []
+        },
+      )
+
+      let settled = false
+      const promise = makeClient()
+        .unshield(TOKEN, 25n, { onBroadcast, onRequestSubmitted })
+        .finally(() => {
+          settled = true
+        })
+      await flushUntil(pollingStarted)
+
+      // Still waiting for the payout, and the caller already has everything it needs to claim it later.
+      expect(settled).toBe(false)
+      const hash = chain.sent[0].hash
+      expect(onBroadcast).toHaveBeenCalledExactlyOnceWith({ hash })
+      expect(onRequestSubmitted).toHaveBeenCalledExactlyOnceWith({
+        hash,
+        unwrapRequestId: REQUEST_ID,
+      })
+      expect(order.slice(0, 4)).toEqual([
+        "onBroadcast",
+        "receipt",
+        "onRequestSubmitted",
+        "payoutPoll",
+      ])
+
+      releasePayout()
+      await expect(promise).resolves.toMatchObject({
+        status: "success",
+        hash,
+        unwrapRequestId: REQUEST_ID,
+      })
+      expect(onRequestSubmitted).toHaveBeenCalledTimes(1)
+    })
+
+    it("has reported the request by the time a payout ends up parked and unclaimed", async () => {
+      eventsFor([], [{ args: { amount: 25n } }])
+      chain.receiptStatus.claimUnwrapped = "reverted"
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const onRequestSubmitted = vi.fn()
+      const result = await makeClient().unshield(TOKEN, 25n, {
+        onRequestSubmitted,
+      })
+      expect(result.status).toBe("parked")
+      expect(onRequestSubmitted).toHaveBeenCalledExactlyOnceWith({
+        hash: chain.sent[0].hash,
+        unwrapRequestId: REQUEST_ID,
+      })
+      warn.mockRestore()
+    })
+
+    it("reports the broadcast hash even when the confirmation then fails, and no request", async () => {
+      chain.receiptStatus.unwrap = "reverted"
+      const onBroadcast = vi.fn()
+      const onRequestSubmitted = vi.fn()
+      await expect(
+        makeClient().unshield(TOKEN, 25n, { onBroadcast, onRequestSubmitted }),
+      ).rejects.toThrow(/failed on chain/)
+      expect(onBroadcast).toHaveBeenCalledExactlyOnceWith({
+        hash: chain.sent[0].hash,
+      })
+      expect(onRequestSubmitted).not.toHaveBeenCalled()
+    })
+
+    it("reports no request when the receipt carries no UnwrapRequested event", async () => {
+      chain.receiptLogs.unwrap = []
+      const onRequestSubmitted = vi.fn()
+      const result = await makeClient().unshield(TOKEN, 25n, {
+        onRequestSubmitted,
+      })
+      expect(result.status).toBe("timeout")
+      expect(onRequestSubmitted).not.toHaveBeenCalled()
+    })
+
+    it("reports the mined hash when the unwrap was repriced", async () => {
+      eventsFor([{ args: { cleartextAmount: 25n } }], [])
+      replaceNextReceipt("repriced", [requestedLog()])
+      const onBroadcast = vi.fn()
+      const onRequestSubmitted = vi.fn()
+      const result = await makeClient().unshield(TOKEN, 25n, {
+        onBroadcast,
+        onRequestSubmitted,
+      })
+      expect(onBroadcast).toHaveBeenCalledWith({ hash: chain.sent[0].hash })
+      expect(onRequestSubmitted).toHaveBeenCalledWith({
+        hash: REPLACEMENT_HASH,
+        unwrapRequestId: REQUEST_ID,
+      })
+      expect(result.hash).toBe(REPLACEMENT_HASH)
+    })
+
+    it("a throwing callback does not abort the unshield", async () => {
+      eventsFor([{ args: { cleartextAmount: 25n } }], [])
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const result = await makeClient().unshield(TOKEN, 25n, {
+        onBroadcast: () => {
+          throw new Error("storage full")
+        },
+        onRequestSubmitted: () => {
+          throw new Error("storage full")
+        },
+      })
+      expect(result.status).toBe("success")
+      expect(warn).toHaveBeenCalledTimes(2)
+      warn.mockRestore()
+    })
+
+    it("takes the step reporter from the options object as well", async () => {
+      eventsFor([{ args: { cleartextAmount: 25n } }], [])
+      const steps: BubbleStep[] = []
+      await makeClient().unshield(TOKEN, 25n, {
+        onStep: (step) => steps.push(step),
+      })
+      expect(steps.map((step) => step.key)).toEqual([
+        "encryptAmount",
+        "unshield",
+        "confirmUnshield",
+        "awaitRelease",
+      ])
+    })
   })
 
   describe("polling", () => {
