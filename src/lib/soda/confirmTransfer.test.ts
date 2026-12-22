@@ -7,7 +7,6 @@ import {
   encodeEventTopics,
   getAddress,
   type Hash,
-  type Log,
   pad,
   type TransactionReceipt,
   toHex,
@@ -42,6 +41,8 @@ const HASH = pad("0xa1", { size: 32 }) as Hash
 const OTHER_HASH = pad("0xb2", { size: 32 }) as Hash
 const HANDLE = 0x7a5fn
 
+type ReceiptLog = TransactionReceipt["logs"][number]
+
 type OnReplaced = (response: {
   reason: "replaced" | "repriced" | "cancelled"
 }) => void
@@ -59,7 +60,7 @@ const transferLog = (
     to = RECIPIENT,
     address = TOKEN.confidential,
   }: { from?: Address; to?: Address; address?: Address } = {},
-): Log<bigint, number, false> =>
+): ReceiptLog =>
   ({
     address,
     topics: encodeEventTopics({
@@ -74,7 +75,7 @@ const transferLog = (
     transactionHash: HASH,
     transactionIndex: 0,
     removed: false,
-  }) as unknown as Log<bigint, number, false>
+  }) as unknown as ReceiptLog
 
 const makeReceipt = (
   overrides: Partial<TransactionReceipt> = {},
@@ -309,13 +310,13 @@ describe("confirmConfidentialTransfer", () => {
   })
 
   it.each([
-    ["the event amount decrypts to 0", HANDLE, async (): Promise<bigint> => 0n],
+    ["the event amount decrypts to 0", HANDLE],
     // SodaClient.decryptHandle answers 0 for the zero handle without calling the proxy.
-    ["the event carries the zero handle", 0n, async (): Promise<bigint> => 0n],
-  ] as const)("zero-move: rejects with NothingSentError when %s, and never reports done", async (_name, handle, decryptHandle) => {
+    ["the event carries the zero handle", 0n],
+  ])("zero-move: rejects with NothingSentError when %s, and never reports done", async (_name, handle) => {
     const { result, phases } = run(
       makeReceipt({ logs: [transferLog(handle)] }),
-      { decryptHandle },
+      { decryptHandle: async () => 0n },
     )
     const error = await result.catch((e) => e)
     expect(error).toBeInstanceOf(NothingSentError)

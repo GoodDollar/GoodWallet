@@ -179,6 +179,9 @@ const da: TypedTranslations = {
     exceedsPrivateBalance: "Beløbet overstiger din private saldo",
     poweredBy: "Bubble af Soda Labs",
     includesPrivate: (amount) => `inkl. ${amount} privat`,
+    privateBalanceUnavailable: "Privat saldo utilgængelig",
+    privateBalanceUnreadable:
+      "Din private saldo kunne ikke læses lige nu, så beløbet kan ikke kontrolleres mod den.",
     shieldUnshield: "Beskyt / Frigiv",
     pendingClaims: (count) =>
       count === 1
@@ -188,6 +191,13 @@ const da: TypedTranslations = {
     claimSuccess: (symbol) => `Dine ${symbol} er hentet`,
     claimNotReady:
       "Kan ikke hentes endnu. Den frigives muligvis stadig; prøv igen om lidt.",
+    claimSettled:
+      "Der er intet tilbage at hente: denne frigivelse er allerede afsluttet. Den er fjernet fra listen.",
+    claimRemove: "Fjern fra listen",
+    claimRemoveTitle: "Fjern denne frigivelse fra listen?",
+    claimRemoveWarning:
+      "GoodWallet viser ikke længere en Hent-knap for denne frigivelse. Tokens, der ikke er hentet, går ikke tabt: de kan stadig hentes on-chain, men ikke fra GoodWallet.",
+    claimRemoveConfirm: "Fjern",
     unshieldParked:
       "Din frigivelse venter på at blive hentet. Hent den fra Beskyt / Frigiv-panelet.",
     manage: "Administrer privat saldo",

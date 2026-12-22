@@ -171,6 +171,33 @@
   width: 100%;
 }
 
+/* One saved claim: its row, then the "remove it?" confirmation while that is open. */
+.pendingEntry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.pendingConfirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--token-border);
+}
+
+.pendingConfirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+}
+
+/* The one control that deletes a claim record. */
+.dangerLink {
+  color: var(--token-error);
+}
+
 .tokenPicker {
   display: flex;
   flex-wrap: wrap;
