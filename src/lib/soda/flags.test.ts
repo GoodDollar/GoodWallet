@@ -1,7 +1,9 @@
 /**
- * NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED gates all Bubble privacy code: off unless it is exactly "true".
+ * Bubble privacy is gated on two build-time values: NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED must be exactly "true" and
+ * NEXT_PUBLIC_BUBBLE_KEY_ENV (the proxy host next.config.mjs derives from a usable BUBBLE_CELO_PROXY_URL) must be set.
+ * The flag alone must not turn it on: without the proxy a user could shield and then never unlock or unshield.
  *
- * The flag is read once at module load (Next.js inlines it at build time), so every case stubs the env, resets the
+ * Both are read once at module load (Next.js inlines them at build time), so every case stubs the env, resets the
  * module registry and re-imports.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -13,6 +15,10 @@ vi.mock("@/chain/provider/EVM/viemClients", () => ({ getViemClient: vi.fn() }))
 vi.mock("@/ethers-utils", () => ({}))
 
 const FLAG = "NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED"
+const KEY_ENV = "NEXT_PUBLIC_BUBBLE_KEY_ENV"
+const PROXY_HOST = "proxy.bubble.sodalabs.xyz"
+/** The flag on and a proxy configured: the only combination that enables Bubble. */
+const ON = { [FLAG]: "true", [KEY_ENV]: PROXY_HOST }
 const CELO = 42220
 const G$ = "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A"
 
@@ -38,28 +44,43 @@ describe("BUBBLE_PRIVACY_ENABLED", () => {
     "TRUE",
     "1",
     " true",
-  ])("is off when the flag is %j", async (value) => {
-    const bubble = await withEnv({ [FLAG]: value })
+  ])("is off when the flag is %j, even with a proxy configured", async (value) => {
+    const bubble = await withEnv({ [FLAG]: value, [KEY_ENV]: PROXY_HOST })
     expect(bubble.BUBBLE_PRIVACY_ENABLED).toBe(false)
   })
 
-  it('is on only for exactly "true"', async () => {
-    const bubble = await withEnv({ [FLAG]: "true" })
+  it.each([
+    undefined,
+    "",
+  ])("is off when the flag is on but the proxy key environment is %j", async (value) => {
+    const bubble = await withEnv({ [FLAG]: "true", [KEY_ENV]: value })
+    expect(bubble.BUBBLE_PRIVACY_ENABLED).toBe(false)
+  })
+
+  it("is off when neither is set", async () => {
+    const bubble = await withEnv({ [FLAG]: undefined, [KEY_ENV]: undefined })
+    expect(bubble.BUBBLE_PRIVACY_ENABLED).toBe(false)
+  })
+
+  it('is on only for exactly "true" with a configured proxy', async () => {
+    const bubble = await withEnv(ON)
     expect(bubble.BUBBLE_PRIVACY_ENABLED).toBe(true)
   })
 })
 
 describe("getBubbleNetwork (single choke point)", () => {
   it.each([
-    undefined,
-    "false",
-  ])("returns undefined for Celo when the flag is %j", async (value) => {
-    const bubble = await withEnv({ [FLAG]: value })
+    { [FLAG]: undefined, [KEY_ENV]: PROXY_HOST },
+    { [FLAG]: "false", [KEY_ENV]: PROXY_HOST },
+    { [FLAG]: "true", [KEY_ENV]: undefined },
+    { [FLAG]: "true", [KEY_ENV]: "" },
+  ])("returns undefined for Celo with %o", async (env) => {
+    const bubble = await withEnv(env)
     expect(bubble.getBubbleNetwork(CELO)).toBeUndefined()
   })
 
-  it('returns the Celo network when the flag is "true"', async () => {
-    const bubble = await withEnv({ [FLAG]: "true" })
+  it("returns the Celo network when the flag is on and the proxy is configured", async () => {
+    const bubble = await withEnv(ON)
     const network = bubble.getBubbleNetwork(CELO)
     expect(network).toBeDefined()
     expect(network).toBe(bubble.CELO_BUBBLE)
@@ -67,8 +88,12 @@ describe("getBubbleNetwork (single choke point)", () => {
     expect(bubble.getBubbleNetwork(1)).toBeUndefined()
   })
 
-  it("leaves every Bubble lookup inert when off", async () => {
-    const bubble = await withEnv({ [FLAG]: undefined })
+  it.each([
+    { [FLAG]: undefined, [KEY_ENV]: undefined },
+    // The misconfiguration this gate exists for: flag on, no usable proxy.
+    { [FLAG]: "true", [KEY_ENV]: "" },
+  ])("leaves every Bubble lookup inert with %o", async (env) => {
+    const bubble = await withEnv(env)
     const confidential = bubble.CELO_BUBBLE.tokens[0].confidential
     expect(bubble.findBubbleToken(CELO, G$)).toBeUndefined()
     expect(
@@ -82,15 +107,18 @@ describe("getBubbleNetwork (single choke point)", () => {
   })
 
   it("enables the lookups when on", async () => {
-    const bubble = await withEnv({ [FLAG]: "true" })
+    const bubble = await withEnv(ON)
     expect(bubble.findBubbleToken(CELO, G$)?.confidentialSymbol).toBe("cG$")
     expect(bubble.isBubbleSupported({ chainId: CELO, address: G$ })).toBe(true)
     expect(bubble.getManageableBubbleTokens()).toHaveLength(5)
   })
 
-  it("never creates a client when off", async () => {
+  it.each([
+    { [FLAG]: "false", [KEY_ENV]: PROXY_HOST },
+    { [FLAG]: "true", [KEY_ENV]: "" },
+  ])("never creates a client with %o", async (env) => {
     vi.resetModules()
-    vi.stubEnv(FLAG, "false")
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
     const { getSodaClient } = await import("./client")
     expect(() => getSodaClient({} as EVMSigner, CELO)).toThrow(
       "Bubble is not available on chain 42220",
@@ -100,18 +128,13 @@ describe("getBubbleNetwork (single choke point)", () => {
 
 describe("CELO_BUBBLE.keyEnvironment", () => {
   it("is the proxy host exposed by next.config.mjs", async () => {
-    const bubble = await withEnv({
-      [FLAG]: "true",
-      NEXT_PUBLIC_BUBBLE_KEY_ENV: "proxy.bubble.sodalabs.xyz",
-    })
-    expect(bubble.CELO_BUBBLE.keyEnvironment).toBe("proxy.bubble.sodalabs.xyz")
+    const bubble = await withEnv(ON)
+    expect(bubble.CELO_BUBBLE.keyEnvironment).toBe(PROXY_HOST)
   })
 
-  it("falls back to a fixed id without a configured proxy", async () => {
-    const bubble = await withEnv({
-      [FLAG]: "true",
-      NEXT_PUBLIC_BUBBLE_KEY_ENV: undefined,
-    })
+  it("keeps a well-formed placeholder without a proxy, where Bubble is off anyway", async () => {
+    const bubble = await withEnv({ [FLAG]: "true", [KEY_ENV]: undefined })
     expect(bubble.CELO_BUBBLE.keyEnvironment).toBe("bubble-celo")
+    expect(bubble.getBubbleNetwork(CELO)).toBeUndefined()
   })
 })

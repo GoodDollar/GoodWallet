@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   clearBubbleKeys,
   createSessionKeyStore,
+  getBubbleKeyEpoch,
   getBubbleKeysVersion,
   subscribeBubbleKeys,
 } from "./keyStore"
@@ -149,5 +150,23 @@ describe("subscription", () => {
     unsubscribe()
     store.set(42220, ADDR, KEY_A)
     expect(listener).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe("getBubbleKeyEpoch", () => {
+  it("changes when a key is removed or all keys are cleared, never when one is stored", () => {
+    const store = createSessionKeyStore(ENV)
+    const e0 = getBubbleKeyEpoch()
+    store.set(42220, ADDR, KEY_A)
+    store.get(42220, ADDR)
+    expect(getBubbleKeyEpoch()).toBe(e0)
+
+    store.remove(42220, ADDR)
+    const e1 = getBubbleKeyEpoch()
+    expect(e1).not.toBe(e0)
+
+    // Logout with nothing stored still counts: an unlock in flight has not stored its key yet.
+    clearBubbleKeys()
+    expect(getBubbleKeyEpoch()).not.toBe(e1)
   })
 })

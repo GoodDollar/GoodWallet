@@ -12,6 +12,7 @@
  * No React dependency, so everything here is unit-testable.
  */
 import type { StepReporter } from "./client"
+import { BubbleKeyClearedError } from "./errors"
 import { BubbleProxyError } from "./proxy"
 
 /** The part of `SodaClient` unlocking needs. */
@@ -155,6 +156,8 @@ const matchesAny = (texts: string[], patterns: RegExp[]) =>
 
 export const classifyUnlockError = (error: unknown): UnlockErrorKind => {
   if (error instanceof BubbleUnlockError) return error.kind
+  // Keys cleared (logout / lock) mid-unlock: the account ended up without a key.
+  if (error instanceof BubbleKeyClearedError) return "notOnboarded"
   const texts = errorTexts(error)
   if (matchesAny(texts, REJECTED_PATTERNS)) return "rejected"
   if (matchesAny(texts, SIGNER_PATTERNS)) return "signerUnavailable"

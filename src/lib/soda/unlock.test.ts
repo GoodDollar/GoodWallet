@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { BubbleKeyClearedError } from "./errors"
 import { BubbleProxyError } from "./proxy"
 import {
   BubbleUnlockError,
@@ -122,6 +123,8 @@ describe("unlockBubbleClient", () => {
 describe("classifyUnlockError", () => {
   const cases: Array<[unknown, UnlockErrorKind]> = [
     [new BubbleUnlockError("timeout", "x"), "timeout"],
+    // Keys cleared (logout) while unlocking: the account has no key.
+    [new BubbleKeyClearedError(), "notOnboarded"],
     [Object.assign(new Error("denied"), { code: 4001 }), "rejected"],
     [new Error("User denied message signature"), "rejected"],
     [

@@ -265,6 +265,7 @@ beforeEach(() => {
   publicClient.waitForTransactionReceipt.mockResolvedValue({
     status: "success",
     logs: [],
+    transactionHash: PERMIT_HASH,
   })
   sendTx.mockResolvedValue({
     hash: PERMIT_HASH,

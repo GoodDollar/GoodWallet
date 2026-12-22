@@ -239,6 +239,8 @@ beforeEach(() => {
         logs: chain.receiptLogs[kind] ?? [],
         blockNumber: RECEIPT_BLOCK,
         transactionHash: hash,
+        from: ACCOUNT.toLowerCase(),
+        to: tx?.to ?? null,
       }
     })
   pc.getTransaction.mockReset().mockResolvedValue({ nonce: 5 })
@@ -658,7 +660,8 @@ describe("shield", () => {
       value: 0n,
     })
     expect(mocks.sendTx.mock.calls[0][3]).toEqual({ type: 2 })
-    expect(mocks.sendTx.mock.calls[0][0]).toBe(signer)
+    // Signed by the wallet's signer (through the wrapper that records the signed bytes, see "broadcast recovery").
+    expect(mocks.sendTx.mock.calls[0][0].address).toBe(signer.address)
   })
 
   it.each([

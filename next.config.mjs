@@ -73,9 +73,11 @@ const nextConfig = {
     NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA,
     TAMAGUI_TARGET: "web",
     // The Bubble environment the user's AES key belongs to (the proxy actually used), see src/lib/soda/config.ts.
-    ...(bubbleProxyUrl && {
-      NEXT_PUBLIC_BUBBLE_KEY_ENV: new URL(bubbleProxyUrl).host,
-    }),
+    // Always set, and empty without a usable proxy: src/lib/soda/flags.ts keeps Bubble off in the browser unless it
+    // is non-empty, and a value here overrides one set by hand in the environment.
+    NEXT_PUBLIC_BUBBLE_KEY_ENV: bubbleProxyUrl
+      ? new URL(bubbleProxyUrl).host
+      : "",
   },
   images: {
     minimumCacheTTL: 31536000,

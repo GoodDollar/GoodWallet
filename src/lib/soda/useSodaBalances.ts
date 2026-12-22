@@ -5,9 +5,9 @@ import useSWR, { mutate as globalMutate } from "swr"
 
 import { useSessionContext } from "@/login"
 
+import { readSodaBalances, type SodaTokenBalance } from "./balances"
 import { getSodaClient, type SodaClient } from "./client"
 import {
-  type BubbleToken,
   CELO_MAINNET_CHAIN_ID,
   findBubbleToken,
   getBubbleNetwork,
@@ -15,13 +15,7 @@ import {
 import { getBubbleKeysVersion, subscribeBubbleKeys } from "./keyStore"
 import { unlockBubbleClient } from "./unlock"
 
-export type SodaTokenBalance = {
-  token: BubbleToken
-  /** Public ERC-20 balance, in underlying units. */
-  publicBalance: bigint
-  /** Decrypted private balance in underlying units; `null` when not onboarded or not decryptable right now. */
-  privateBalance: bigint | null
-}
+export type { SodaTokenBalance }
 
 const SWR_KEY = "sodaBalances"
 
@@ -82,34 +76,9 @@ export const useSodaBalances = (
     client && enabled
       ? [SWR_KEY, chainId, client.account, isOnboarded, keysVersion]
       : null,
-    async () => {
-      if (!client) return new Map<string, SodaTokenBalance>()
-      const results = await Promise.allSettled(
-        client.network.tokens.map(async (token) => {
-          const [publicBalance, privateBalance] = await Promise.all([
-            client.readPublicBalance(token),
-            client.readPrivateBalance(token).catch((e) => {
-              console.warn(
-                `Bubble: could not decrypt ${token.confidentialSymbol}`,
-                e,
-              )
-              return null
-            }),
-          ])
-          return { token, publicBalance, privateBalance }
-        }),
-      )
-      const balances = new Map<string, SodaTokenBalance>()
-      for (const result of results) {
-        if (result.status === "fulfilled") {
-          balances.set(
-            result.value.token.underlying.toLowerCase(),
-            result.value,
-          )
-        }
-      }
-      return balances
-    },
+    // Rejects when every token read fails, so SWR keeps the last good balances and sets `error`.
+    () =>
+      client ? readSodaBalances(client) : new Map<string, SodaTokenBalance>(),
     {
       refreshInterval: 60_000,
       dedupingInterval: 10_000,

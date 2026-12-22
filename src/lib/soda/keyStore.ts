@@ -22,6 +22,8 @@ const safeSessionStorage = (): Storage | null => {
 const memory = new Map<string, string>()
 const listeners = new Set<() => void>()
 let version = 0
+/** Counts removals only (unlike `version`, which `set` bumps too): lets an in-flight unlock see it was cancelled. */
+let clearEpoch = 0
 
 const notify = () => {
   version++
@@ -65,6 +67,7 @@ export const createSessionKeyStore = (environment: string): UserKeyStore => ({
     } catch {
       // Nothing to clean up.
     }
+    clearEpoch++
     notify()
   },
 })
@@ -85,6 +88,7 @@ export const clearBubbleKeys = () => {
       // Ignore blocked storage.
     }
   }
+  clearEpoch++
   notify()
 }
 
@@ -97,3 +101,10 @@ export const subscribeBubbleKeys = (listener: () => void) => {
 }
 
 export const getBubbleKeysVersion = () => version
+
+/**
+ * Changes every time a key is removed or all keys are cleared (logout). An unlock reads it before its first await
+ * and again before storing the key: a different value means the keys were cleared meanwhile and the key it fetched
+ * must not be stored.
+ */
+export const getBubbleKeyEpoch = () => clearEpoch

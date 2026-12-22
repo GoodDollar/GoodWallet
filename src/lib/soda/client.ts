@@ -42,6 +42,12 @@ import {
   toUnderlyingUnits,
 } from "./config"
 import {
+  type ConfidentialTransferConfirmation,
+  confirmConfidentialTransfer,
+  receiptFee,
+  waitForReceipt,
+} from "./confirmTransfer"
+import {
   buildConfidentialAmountInput,
   decryptOutput,
   generateOnboardingKeyPair,
@@ -49,14 +55,23 @@ import {
   keyBytesToHex,
   reconstructUserKey,
 } from "./crypto"
+import { BubbleKeyClearedError, BubbleLockedError } from "./errors"
 import {
   FALLBACK_GAS,
   type GasStep,
   TYPICAL_GAS,
   withGasHeadroom,
 } from "./fees"
-import { createSessionKeyStore, type UserKeyStore } from "./keyStore"
-import { retryOnStaleNonce, waitForNonceAbove } from "./nonce"
+import {
+  createSessionKeyStore,
+  getBubbleKeyEpoch,
+  type UserKeyStore,
+} from "./keyStore"
+import {
+  recoverBroadcastHash,
+  retryOnStaleNonce,
+  waitForNonceAbove,
+} from "./nonce"
 import { type BubbleProxyClient, createBubbleProxyClient } from "./proxy"
 import {
   type ConfidentialTransferInfo,
@@ -75,49 +90,9 @@ export { FALLBACK_GAS }
 /** The MPC network sends each unwrap callback once; it can take a couple of minutes. */
 const UNWRAP_SETTLEMENT_TIMEOUT_MS = 180_000
 const UNWRAP_POLL_INTERVAL_MS = 4_000
-const RECEIPT_TIMEOUT_MS = 180_000
-/** Celo produces a block every second; poll receipts often so confirmed steps flip to "Done" promptly. */
-const RECEIPT_POLL_INTERVAL_MS = 1_500
-/**
- * Upper bound on reading back the moved amount after a confirmed transfer. The transfer is already final by then,
- * so a slow Bubble proxy must not keep the UI on "Confirming on the network…".
- */
-const TRANSFER_VERIFY_TIMEOUT_MS = 45_000
 const ZERO_HANDLE = 0n
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-class TimeoutError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "TimeoutError"
-  }
-}
-
-const withTimeout = <T>(
-  promise: Promise<T>,
-  ms: number,
-  message: string,
-): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new TimeoutError(message)), ms)
-    promise.then(
-      (value) => {
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (error: unknown) => {
-        clearTimeout(timer)
-        reject(error)
-      },
-    )
-  })
-
-/** Native units a confirmed transaction paid (`gasUsed × effectiveGasPrice`); undefined if the node omits it. */
-const receiptFee = (receipt: TransactionReceipt): bigint | undefined =>
-  receipt.effectiveGasPrice !== undefined
-    ? receipt.gasUsed * receipt.effectiveGasPrice
-    : undefined
 
 /**
  * A progress step of a multi-step operation (onboarding, shield, private send, unshield, claim). A stable `key` plus
@@ -158,7 +133,7 @@ export type PrivateSendStepKind = "approve" | "wrap" | "confidentialTransfer"
 /**
  * Structured progress of one on-chain step, for step-by-step UIs: `signing` before the transaction is signed and
  * broadcast, `confirming` once it is broadcast (with its hash), `verifying` once a confidential transfer is
- * confirmed and its encrypted amount is being read back, `done` once it is confirmed (and verified).
+ * confirmed and its encrypted amount is being read back, `done` once it is confirmed.
  */
 export type PrivateSendPhase = {
   kind: PrivateSendStepKind
@@ -166,6 +141,11 @@ export type PrivateSendPhase = {
   hash?: Hash
   /** With `done`: native units the step's transaction paid (`gasUsed × effectiveGasPrice`). */
   fee?: bigint
+  /**
+   * With `done` of a `confidentialTransfer`: whether the moved amount was read back. `false` means the transfer is
+   * confirmed but its amount is unverified (see `ConfidentialTransferConfirmation`).
+   */
+  verified?: boolean
 }
 
 export type PhaseReporter = (phase: PrivateSendPhase) => void
@@ -175,8 +155,13 @@ export type PrivateSendPlan = {
   /** Amount to send, in underlying units. */
   amount: bigint
   publicBalance: bigint
+  /** `null` while the account is locked (not onboarded): unknown, not zero. */
   privateBalance: bigint | null
-  /** Public tokens that must be shielded first (0 when the private balance covers the amount). */
+  /**
+   * Public tokens that must be shielded first (0 when the private balance covers the amount). For a locked account
+   * (`privateBalance === null`) this is the whole amount: a preview only, `sendConfidential` reads the real balance
+   * after unlocking and refuses to send without it.
+   */
   deficit: bigint
   needsApproval: boolean
   /** `amount > publicBalance + privateBalance`: the transfer would silently move zero. */
@@ -200,6 +185,27 @@ export type UnshieldResult = {
   claimHash?: Hash
   /** Set whenever the unwrap was requested on chain; needed to claim a `parked` (or late `timeout`) payout. */
   unwrapRequestId?: Hex
+}
+
+/** An unwrap request that is confirmed on chain; enough to find and claim its payout later. */
+export type UnwrapRequestInfo = {
+  /** Hash of the mined `unwrap` transaction. */
+  hash: Hash
+  unwrapRequestId: Hex
+}
+
+export type UnshieldOptions = {
+  onStep?: StepReporter
+  /**
+   * Called as soon as the `unwrap` transaction is broadcast, before its receipt. Keep the hash: if the confirmation
+   * wait then fails or the page reloads, it is the only trace of the request.
+   */
+  onBroadcast?: (info: { hash: Hash }) => void
+  /**
+   * Called once the unwrap request is confirmed and its id is known, before the wait for the MPC payout (which can
+   * take minutes and may end parked). Save the recovery record here so a reload cannot lose a parked payout.
+   */
+  onRequestSubmitted?: (info: UnwrapRequestInfo) => void
 }
 
 export type SodaClientOptions = {
@@ -236,13 +242,49 @@ export type VerifySharedTransactionResult = ConfidentialTransferInfo & {
       }
   )
 
-/** A confirmed confidential transfer moved zero (the private balance did not cover it): sending again is safe. */
-export class NothingSentError extends Error {
-  constructor() {
-    super("Nothing was sent: your private balance does not cover this amount.")
-    this.name = "NothingSentError"
+export type {
+  ConfidentialTransferConfirmation,
+  ConfirmConfidentialTransferParams,
+} from "./confirmTransfer"
+export {
+  BubbleKeyClearedError,
+  BubbleLockedError,
+  ConfidentialTransferMismatchError,
+  NothingSentError,
+  TransactionReplacedError,
+  TransactionRevertedError,
+} from "./errors"
+
+/** Runs a caller's notification callback; a throwing callback must not abort the on-chain flow it observes. */
+const notifyCaller = <T>(
+  callback: ((info: T) => void) | undefined,
+  info: T,
+) => {
+  try {
+    callback?.(info)
+  } catch (e) {
+    console.warn("Bubble: a progress callback threw", e)
   }
 }
+
+/**
+ * `signer`, reporting every transaction it signs. `sendTx` signs internally and returns nothing when the broadcast
+ * call fails, so this is how `#send` learns the signed bytes (and with them the hash) of a failed attempt.
+ */
+const recordingSigner = (
+  signer: EVMSigner,
+  onSigned: (signedTx: Hex) => void,
+): EVMSigner => ({
+  address: signer.address,
+  signMessage: (message) => signer.signMessage(message),
+  signTypedData: (domain, types, value) =>
+    signer.signTypedData(domain, types, value),
+  signTransaction: async (tx) => {
+    const signedTx = await signer.signTransaction(tx)
+    onSigned(signedTx as Hex)
+    return signedTx
+  },
+})
 
 export class SodaClient {
   readonly account: Address
@@ -250,6 +292,8 @@ export class SodaClient {
   readonly #signer: EVMSigner
   readonly #proxy: BubbleProxyClient
   readonly #keyStore: UserKeyStore
+  /** Bumped by `forgetKey`; with the key store's epoch it tells an in-flight unlock that the key was cleared. */
+  #forgets = 0
 
   constructor({ signer, network, proxy, keyStore }: SodaClientOptions) {
     this.network = network ?? CELO_BUBBLE
@@ -276,15 +320,24 @@ export class SodaClient {
    * Gets the account's AES user key from the Bubble proxy: the wallet signs a fresh RSA public key together with the
    * address (one personal_sign), the proxy returns the key as two RSA-encrypted shares, combined locally. The same
    * account always gets the same key from the same proxy, so this is idempotent.
+   *
+   * Rejects with `BubbleKeyClearedError` when the keys are cleared (logout, `forgetKey`) while it runs: the fetched
+   * key is dropped, never stored after the clear, and the call does not resolve as if the account were unlocked.
    */
   async ensureOnboarded(onStep?: StepReporter): Promise<void> {
     if (this.isOnboarded()) return
+    const epoch = this.#keyEpoch()
+    const assertNotCleared = () => {
+      if (epoch !== this.#keyEpoch()) throw new BubbleKeyClearedError()
+    }
     onStep?.({ key: "prepareKey" })
     const { publicKeySpki, privateKey } = await generateOnboardingKeyPair()
     const message = concatBytes([publicKeySpki, hexToBytes(this.account)])
 
     onStep?.({ key: "signOnboarding" })
     const signature = await this.#signer.signMessage(message)
+    // Do not send the signature to the proxy for a session that has ended.
+    assertNotCleared()
 
     onStep?.({ key: "requestKey" })
     const shares = await this.#proxy.onboard({
@@ -294,6 +347,7 @@ export class SodaClient {
       address: this.account,
     })
     const aesKey = await reconstructUserKey(privateKey, shares)
+    assertNotCleared()
     this.#keyStore.set(
       this.network.chainId,
       this.account,
@@ -302,12 +356,19 @@ export class SodaClient {
   }
 
   forgetKey(): void {
+    this.#forgets++
     this.#keyStore.remove(this.network.chainId, this.account)
   }
 
+  /** Changes whenever this account's key may have been cleared: session keys cleared / removed, or `forgetKey`. */
+  #keyEpoch(): number {
+    return getBubbleKeyEpoch() + this.#forgets
+  }
+
+  /** The AES user key; throws `BubbleLockedError` when it is not available (locked, or cleared by a logout). */
   #requireKey(): Uint8Array {
     const keyHex = this.#keyStore.get(this.network.chainId, this.account)
-    if (!keyHex) throw new Error("Unlock your private balance first.")
+    if (!keyHex) throw new BubbleLockedError()
     return hexToKeyBytes(keyHex)
   }
 
@@ -335,7 +396,10 @@ export class SodaClient {
     })
   }
 
-  /** Decrypted private balance in underlying units, or `null` when not onboarded. */
+  /**
+   * Decrypted private balance in underlying units. `null` means locked (not onboarded), i.e. unknown: it must never
+   * be treated as zero. Rejects when the handle cannot be read or decrypted.
+   */
   async readPrivateBalance(token: BubbleToken): Promise<bigint | null> {
     if (!this.isOnboarded()) return null
     const handle = await this.publicClient.readContract({
@@ -497,22 +561,48 @@ export class SodaClient {
    *
    * A load-balanced RPC can answer the nonce read with a node still behind the previous step's block, so the
    * broadcast is retried (signed afresh, see ./nonce) after a stale-nonce error.
+   *
+   * A transaction that was already signed and reached the node is never signed again at a higher nonce: when the
+   * node answers "already known", or knows the hash of the bytes just signed, that hash is returned as the broadcast
+   * result instead of an error or a retry (a second `confidentialTransfer` would be a second payment).
    */
   async #send(to: Address, data: Hex, fallbackGas: bigint): Promise<Hash> {
     const chainId = this.network.chainId
     const gasLimit = (await this.#estimate(to, data)) ?? fallbackGas
-    const { hash, trxMinedPromise } = await retryOnStaleNonce(
+    // What the current attempt signed; undefined until it signs, so an error before signing recovers nothing.
+    let signedTx: Hex | undefined
+    const signer = recordingSigner(this.#signer, (signed) => {
+      signedTx = signed
+    })
+    const { hash, trxMinedPromise } = await retryOnStaleNonce<{
+      hash: string
+      trxMinedPromise?: Promise<unknown>
+    }>(
       async () => {
+        signedTx = undefined
         // Fresh per attempt: `sendTx` scales the fees in place when it decides to replace a pending transaction.
         const broadcastOptions = await estimateTypeAndFees(chainId)
         return sendTx(
-          this.#signer,
+          signer,
           gasLimit,
           { chainId, to, data, value: 0n },
           broadcastOptions,
         )
       },
       {
+        recover: async (error) => {
+          const recovered = await recoverBroadcastHash(
+            signedTx,
+            error,
+            (signedHash) => this.#isTransactionKnown(signedHash),
+          )
+          if (!recovered) return undefined
+          console.warn(
+            `Bubble: broadcast reported an error but ${recovered} is live; not sending again`,
+            error,
+          )
+          return { hash: recovered }
+        },
         onRetry: (error, attempt) =>
           console.warn(
             `Bubble: stale nonce on broadcast, retrying (${attempt})`,
@@ -521,30 +611,41 @@ export class SodaClient {
       },
     )
     // Confirmation is tracked through the viem client below; keep a revert from surfacing as unhandled.
-    trxMinedPromise.catch(() => {})
+    trxMinedPromise?.catch(() => {})
     return hash as Hash
   }
 
+  /** Whether the node knows `hash`, pending or mined. A failed lookup rejects (the caller treats it as unknown). */
+  async #isTransactionKnown(hash: Hash): Promise<boolean> {
+    try {
+      await this.publicClient.getTransaction({ hash })
+      return true
+    } catch (e) {
+      if (e instanceof Error && e.name === "TransactionNotFoundError") {
+        return false
+      }
+      throw e
+    }
+  }
+
   /**
-   * Waits for the receipt and, unless `waitForNonce` is false (last transaction of a flow), for the RPC's nonce to
-   * catch up so the next `sendTx` picks a fresh nonce: both the `latest` and `pending` counts, on both the viem client
-   * and the ethers provider `sendTx` reads its nonce from (separate connections, possibly different backend nodes).
+   * Waits for the receipt of the transaction that ran this call (see `waitForReceipt`: a replaced or cancelled
+   * transaction rejects instead of passing off the replacement's receipt) and, unless `waitForNonce` is false (last
+   * transaction of a flow), for the RPC's nonce to catch up so the next `sendTx` picks a fresh nonce: both the
+   * `latest` and `pending` counts, on both the viem client and the ethers provider `sendTx` reads its nonce from
+   * (separate connections, possibly different backend nodes).
+   *
+   * `receipt.transactionHash` is the mined hash; it differs from `hash` when the transaction was repriced.
    */
   async #confirm(
     hash: Hash,
     { waitForNonce = true }: { waitForNonce?: boolean } = {},
   ): Promise<TransactionReceipt> {
-    const receipt = await this.publicClient.waitForTransactionReceipt({
-      hash,
-      timeout: RECEIPT_TIMEOUT_MS,
-      pollingInterval: RECEIPT_POLL_INTERVAL_MS,
-    })
-    if (receipt.status !== "success") {
-      throw new Error(`The transaction failed on chain (${hash}).`)
-    }
+    const receipt = await waitForReceipt(this.publicClient, hash)
     if (!waitForNonce) return receipt
+    const minedHash = receipt.transactionHash
     try {
-      const tx = await this.publicClient.getTransaction({ hash })
+      const tx = await this.publicClient.getTransaction({ hash: minedHash })
       const ethersProvider = getEthersProvider(this.network.chainId)
       const caughtUp = await waitForNonceAbove(
         [
@@ -565,7 +666,7 @@ export class SodaClient {
       )
       if (!caughtUp) {
         console.warn(
-          `Bubble: RPC nonce did not advance past ${tx.nonce} after ${hash}`,
+          `Bubble: RPC nonce did not advance past ${tx.nonce} after ${minedHash}`,
         )
       }
     } catch {
@@ -575,14 +676,44 @@ export class SodaClient {
   }
 
   /**
-   * Waits for an already-broadcast transaction (e.g. to resume a private send whose confirmation timed out, instead
-   * of sending it again). Rejects when it reverted.
+   * Waits for an already-broadcast transaction (e.g. to resume an approval or shield whose confirmation timed out,
+   * instead of sending it again). Rejects when it reverted or was replaced by another transaction.
+   *
+   * It only proves the transaction was mined. For a confidential transfer use `confirmConfidentialTransfer`: a
+   * transfer can confirm and still move nothing.
    */
   async confirmTransaction(
     hash: Hash,
   ): Promise<{ receipt: TransactionReceipt; fee: bigint | undefined }> {
     const receipt = await this.#confirm(hash, { waitForNonce: false })
     return { receipt, fee: receiptFee(receipt) }
+  }
+
+  /**
+   * Waits for the confidential transfer `hash` from this account to `recipient` and verifies what it did: resolves
+   * with `status: "moved"` (amount read back) or `"unverified"` (confirmed, amount not readable right now); rejects
+   * when it was replaced, reverted, is not this transfer, or moved zero (`NothingSentError`). See
+   * `confirmConfidentialTransfer` in ./confirmTransfer for the full contract.
+   *
+   * Signs nothing, so it is the safe way to resume ("Retry") a transfer that was already broadcast.
+   */
+  async confirmConfidentialTransfer(
+    token: BubbleToken,
+    recipient: string,
+    hash: Hash,
+    onPhase?: PhaseReporter,
+  ): Promise<ConfidentialTransferConfirmation> {
+    if (!isAddress(recipient))
+      throw new Error("Enter a valid recipient address.")
+    return confirmConfidentialTransfer({
+      publicClient: this.publicClient,
+      token,
+      from: this.account,
+      to: getAddress(recipient),
+      hash,
+      decryptHandle: (handle) => this.decryptHandle(handle),
+      onPhase,
+    })
   }
 
   /** Moves public tokens into the private balance: `approve` when needed, then `wrap`. The amount stays public. */
@@ -616,7 +747,7 @@ export class SodaClient {
       onPhase?.({
         kind: "approve",
         status: "done",
-        hash: approveHash,
+        hash: approveReceipt.transactionHash,
         fee: receiptFee(approveReceipt),
       })
     }
@@ -635,16 +766,27 @@ export class SodaClient {
     onStep?.({ key: "confirmShield" })
     onPhase?.({ kind: "wrap", status: "confirming", hash })
     const receipt = await this.#confirm(hash)
-    onPhase?.({ kind: "wrap", status: "done", hash, fee: receiptFee(receipt) })
-    return hash
+    const minedHash = receipt.transactionHash
+    onPhase?.({
+      kind: "wrap",
+      status: "done",
+      hash: minedHash,
+      fee: receiptFee(receipt),
+    })
+    return minedHash
   }
 
   /**
    * ERC-7984 `confidentialTransfer` with an encrypted amount, auto-shielding any shortfall first.
    *
-   * Resolves once the transfer is broadcast; `trxMinedPromise` resolves after it is mined and the moved amount has
-   * been decrypted. A transfer the private balance does not cover does not revert on chain, it moves zero, so the
-   * promise rejects in that case.
+   * Resolves once the transfer is broadcast; `trxMinedPromise` is `confirmConfidentialTransfer(hash)`: it resolves
+   * after the transfer is mined and verified (`status: "moved"`, or `"unverified"` when the amount could not be read
+   * back) and rejects when it was replaced, reverted, or moved zero. A transfer the private balance does not cover
+   * does not revert on chain, it moves zero.
+   *
+   * Rejects with `BubbleLockedError`, before any transaction, when the private balance cannot be read because the
+   * key is gone (cleared by a logout mid-flow): an unknown balance is never treated as zero, which would shield the
+   * whole amount from the public balance.
    */
   async sendConfidential(
     token: BubbleToken,
@@ -658,11 +800,8 @@ export class SodaClient {
   ): Promise<{
     hash: Hash
     shieldedAmount: bigint
-    trxMinedPromise: Promise<{
-      receipt: TransactionReceipt
-      /** Decrypted moved amount; `null` when it could not be read back in time (the transfer is confirmed). */
-      sentAmount: bigint | null
-    }>
+    /** `sentAmount` is `null` when it could not be read back in time (`status: "unverified"`). */
+    trxMinedPromise: Promise<ConfidentialTransferConfirmation>
   }> {
     const { autoShield = true, onStep, onPhase } = options
     if (!isAddress(recipient))
@@ -672,7 +811,9 @@ export class SodaClient {
 
     await this.ensureOnboarded(onStep)
 
-    const privateBalance = (await this.readPrivateBalance(token)) ?? 0n
+    const privateBalance = await this.readPrivateBalance(token)
+    // Locked again right after onboarding (keys cleared): the balance is unknown, not zero.
+    if (privateBalance === null) throw new BubbleLockedError()
     let shieldedAmount = 0n
     if (privateBalance < amount) {
       const deficit = amount - privateBalance
@@ -705,46 +846,13 @@ export class SodaClient {
     )
     onPhase?.({ kind: "confidentialTransfer", status: "confirming", hash })
 
-    const trxMinedPromise = (async () => {
-      // Last transaction of the flow: no need to wait for the RPC nonce to catch up.
-      const receipt = await this.#confirm(hash, { waitForNonce: false })
-      const fee = receiptFee(receipt)
-      const moved = parseEventLogs({
-        abi: CONFIDENTIAL_TOKEN_ABI,
-        eventName: "ConfidentialTransfer",
-        logs: receipt.logs,
-      }).find(
-        (log) =>
-          isSameAddress(log.address, token.confidential) &&
-          isSameAddress(log.args.from, this.account) &&
-          isSameAddress(log.args.to, to),
-      )
-      if (!moved) {
-        throw new Error("The transfer confirmed, but its event was not found.")
-      }
-
-      // Confirmed on chain; an uncovered transfer moves zero instead of reverting, so read the amount back.
-      onPhase?.({ kind: "confidentialTransfer", status: "verifying", hash })
-      let sentAmount: bigint | null
-      try {
-        sentAmount = toUnderlyingUnits(
-          token,
-          await withTimeout(
-            this.decryptHandle(BigInt(moved.args.amount)),
-            TRANSFER_VERIFY_TIMEOUT_MS,
-            "Reading back the transferred amount timed out",
-          ),
-        )
-      } catch (e) {
-        // The private balance was read (and topped up by the shield) right before sending, so a zero move is not
-        // expected here; a slow / unreachable Bubble proxy must not turn a confirmed transfer into a failure.
-        console.warn("Bubble: could not verify the confidential transfer", e)
-        sentAmount = null
-      }
-      if (sentAmount === 0n) throw new NothingSentError()
-      onPhase?.({ kind: "confidentialTransfer", status: "done", hash, fee })
-      return { receipt, sentAmount }
-    })()
+    // Last transaction of the flow: no need to wait for the RPC nonce to catch up.
+    const trxMinedPromise = this.confirmConfidentialTransfer(
+      token,
+      to,
+      hash,
+      onPhase,
+    )
 
     return { hash, shieldedAmount, trxMinedPromise }
   }
@@ -753,12 +861,19 @@ export class SodaClient {
    * ERC-7984 `unwrap` with an encrypted amount, then waits for the MPC callback: `UnwrapFinalized` pays the
    * underlying (zero when the balance did not cover it); `UnwrapParked` holds the payout, which is then claimed with
    * `claimUnwrapped`.
+   *
+   * The full wait can take minutes, so the request is reported early through `options` (a bare `StepReporter` is
+   * still accepted): `onBroadcast` with the hash once the transaction is sent, `onRequestSubmitted` with the hash and
+   * `unwrapRequestId` once the request is confirmed, before the payout wait. A caller that saves that record can
+   * still claim a parked payout after a reload or a failed wait.
    */
   async unshield(
     token: BubbleToken,
     amount: bigint,
-    onStep?: StepReporter,
+    options: StepReporter | UnshieldOptions = {},
   ): Promise<UnshieldResult> {
+    const { onStep, onBroadcast, onRequestSubmitted } =
+      typeof options === "function" ? { onStep: options } : options
     if (amount <= 0n) throw new Error("Enter an amount above zero.")
     await this.ensureOnboarded(onStep)
 
@@ -770,7 +885,7 @@ export class SodaClient {
     })
 
     onStep?.({ key: "unshield", symbol: token.underlyingSymbol })
-    const hash = await this.#send(
+    const broadcastHash = await this.#send(
       token.confidential,
       encodeFunctionData({
         abi: CONFIDENTIAL_TOKEN_ABI,
@@ -779,8 +894,10 @@ export class SodaClient {
       }),
       FALLBACK_GAS.unwrap,
     )
+    notifyCaller(onBroadcast, { hash: broadcastHash })
     onStep?.({ key: "confirmUnshield" })
-    const receipt = await this.#confirm(hash)
+    const receipt = await this.#confirm(broadcastHash)
+    const hash = receipt.transactionHash
 
     const requested = parseEventLogs({
       abi: CONFIDENTIAL_TOKEN_ABI,
@@ -789,6 +906,8 @@ export class SodaClient {
     }).find((log) => isSameAddress(log.address, token.confidential))
     if (!requested) return { hash, status: "timeout", paidAmount: null }
     const { unwrapRequestId } = requested.args
+    // Before the payout wait: from here on the payout can end up parked, and only this id can claim it.
+    notifyCaller(onRequestSubmitted, { hash, unwrapRequestId })
 
     onStep?.({ key: "awaitRelease", symbol: token.underlyingSymbol })
     const settled = await this.#waitForUnwrap(
@@ -856,8 +975,8 @@ export class SodaClient {
       FALLBACK_GAS.claimUnwrapped,
     )
     onStep?.({ key: "confirmClaim" })
-    await this.#confirm(claimHash)
-    return claimHash
+    const receipt = await this.#confirm(claimHash)
+    return receipt.transactionHash
   }
 
   async #waitForUnwrap(
@@ -984,11 +1103,13 @@ export class SodaClient {
       }),
       FALLBACK_GAS.permit,
     )
-    await this.#confirm(permitTxHash, { waitForNonce: false })
+    const permitReceipt = await this.#confirm(permitTxHash, {
+      waitForNonce: false,
+    })
     return {
       ...info,
       viewer: viewerAddress,
-      permitTxHash,
+      permitTxHash: permitReceipt.transactionHash,
       alreadyPermitted: false,
     }
   }

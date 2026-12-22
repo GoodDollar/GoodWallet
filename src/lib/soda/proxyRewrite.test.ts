@@ -1,7 +1,8 @@
 /**
  * next.config.mjs registers the same-origin Bubble proxy rewrite (and exposes the key environment) only when Bubble
- * privacy is enabled and BUBBLE_CELO_PROXY_URL is configured (https only in production). It reads the env at load, so
- * each case re-imports it and pins NODE_ENV with vi.stubEnv.
+ * privacy is enabled and BUBBLE_CELO_PROXY_URL is configured (https only in production); otherwise the key
+ * environment is empty, which keeps the client-side gate off (see flags.test.ts). It reads the env at load, so each
+ * case re-imports it and pins NODE_ENV with vi.stubEnv.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -47,7 +48,9 @@ describe("next.config.mjs Bubble proxy rewrite", () => {
   ])("registers nothing for %o", async (env) => {
     const config = await loadNextConfig({ NODE_ENV: "production", ...env })
     await expect(config.rewrites?.()).resolves.toEqual([])
-    expect(config.env).not.toHaveProperty("NEXT_PUBLIC_BUBBLE_KEY_ENV")
+    // Always present and empty: the client-side gate (flags.ts) stays off, and Next inlines this value over any
+    // NEXT_PUBLIC_BUBBLE_KEY_ENV set by hand in the environment.
+    expect(config.env?.NEXT_PUBLIC_BUBBLE_KEY_ENV).toBe("")
   })
 
   it("rewrites only /bubble-celo/onboard and /bubble-celo/encrypt-to-user and exposes the proxy host as the key environment", async () => {
@@ -96,7 +99,9 @@ describe("next.config.mjs Bubble proxy rewrite", () => {
       NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED: "true",
     })
     await expect(config.rewrites?.()).resolves.toEqual([])
-    expect(config.env).not.toHaveProperty("NEXT_PUBLIC_BUBBLE_KEY_ENV")
+    // Always present and empty: the client-side gate (flags.ts) stays off, and Next inlines this value over any
+    // NEXT_PUBLIC_BUBBLE_KEY_ENV set by hand in the environment.
+    expect(config.env?.NEXT_PUBLIC_BUBBLE_KEY_ENV).toBe("")
     expect(warn).toHaveBeenCalledTimes(1)
     expect(String(warn.mock.calls[0][0])).not.toContain(
       env.BUBBLE_CELO_PROXY_URL,
@@ -120,5 +125,16 @@ describe("next.config.mjs Bubble proxy rewrite", () => {
       },
     ])
     expect(config.env?.NEXT_PUBLIC_BUBBLE_KEY_ENV).toBe("localhost:8080")
+  })
+
+  it("does not pass through a hand-set NEXT_PUBLIC_BUBBLE_KEY_ENV when the proxy URL is unusable", async () => {
+    const config = await loadNextConfig({
+      NODE_ENV: "production",
+      NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED: "true",
+      BUBBLE_CELO_PROXY_URL: undefined,
+      NEXT_PUBLIC_BUBBLE_KEY_ENV: "proxy.bubble.sodalabs.xyz",
+    })
+    await expect(config.rewrites?.()).resolves.toEqual([])
+    expect(config.env?.NEXT_PUBLIC_BUBBLE_KEY_ENV).toBe("")
   })
 })

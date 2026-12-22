@@ -5,8 +5,9 @@
  * (0x0eFaE04db86854eEd788A68c3e2c699a5d5F4fC7) and match app.sodalabs.xyz /
  * soda-mpc/wallet-tokens/tokens-config.json.
  *
- * Everything is gated by `NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED` through `getBubbleNetwork` (the single choke point):
- * with the flag off it returns `undefined`, so no client is created and no token is treated as Bubble-supported.
+ * Everything is gated by `BUBBLE_PRIVACY_ENABLED` (the flag plus a configured proxy, see ./flags) through
+ * `getBubbleNetwork` (the single choke point): while it is off it returns `undefined`, so no client is created and no
+ * token is treated as Bubble-supported.
  *
  * This module has no React or app-store dependencies.
  */
@@ -20,7 +21,8 @@ export const CELO_MAINNET_CHAIN_ID = 42220
 export const BUBBLE_CELO_PROXY_PATH = "/bubble-celo"
 /**
  * Key environment id for Celo: the host of `BUBBLE_CELO_PROXY_URL`, exposed by next.config.mjs as
- * `NEXT_PUBLIC_BUBBLE_KEY_ENV`. Falls back to a fixed id when the proxy URL is not configured.
+ * `NEXT_PUBLIC_BUBBLE_KEY_ENV`. Bubble is off when it is empty (see ./flags), so the fixed fallback id only keeps this
+ * constant well-formed; no key is ever stored under it.
  */
 const CELO_KEY_ENVIRONMENT =
   process.env.NEXT_PUBLIC_BUBBLE_KEY_ENV || "bubble-celo"
