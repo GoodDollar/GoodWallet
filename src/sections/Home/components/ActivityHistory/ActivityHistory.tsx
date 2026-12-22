@@ -29,11 +29,14 @@ export const ActivityHistory = () => {
   const { addresses } = useSessionContext()
   const [isOpen, setIsOpen] = useState(false)
   const [isChainSelectorOpen, setIsChainSelectorOpen] = useState(false)
-  // Only the tx identity is stored; the drawer item is resolved from the live
+  // Only the row identity is stored; the drawer item is resolved from the live
   // history so an open drawer reflects status changes (e.g. unconfirmed -> mined).
+  // A tx hash alone is not unique: one tx can yield several token/native rows.
   const [expandedTx, setExpandedTx] = useState<{
     chainId: number
     txHash: string
+    tokenAddress: string
+    direction: ActivityHistoryItem["direction"]
   }>()
   const { isLoading, refreshHistory } = useSnapshot(activityHistoryStore)
   const perChain = useSnapshot(activityHistoryStore).perChain
@@ -47,7 +50,12 @@ export const ActivityHistory = () => {
 
   const onExpandItem = useCallback(
     (item: ActivityHistoryItem) => () => {
-      setExpandedTx({ chainId: item.chainId, txHash: item.txHash })
+      setExpandedTx({
+        chainId: item.chainId,
+        txHash: item.txHash,
+        tokenAddress: item.tokenAddress,
+        direction: item.direction,
+      })
       captureEvent({
         type: AnalyticsEventTypes.ActivityHistoryExpand,
         txHash: item.txHash,
@@ -144,7 +152,9 @@ export const ActivityHistory = () => {
       normalizedTransactions.find(
         (tx) =>
           tx.chainId === expandedTx.chainId &&
-          tx.txHash.toLowerCase() === expandedTx.txHash.toLowerCase(),
+          tx.txHash.toLowerCase() === expandedTx.txHash.toLowerCase() &&
+          tx.tokenAddress === expandedTx.tokenAddress &&
+          tx.direction === expandedTx.direction,
       ),
     [expandedTx, normalizedTransactions],
   )
@@ -229,7 +239,7 @@ export const ActivityHistory = () => {
         </Box>
       </Drawer>
 
-      <Drawer open={isOpen} onClose={() => setIsOpen(false)}>
+      <Drawer open={isOpen && !!expandedItem} onClose={() => setIsOpen(false)}>
         {expandedItem && <SliderItem {...expandedItem} />}
       </Drawer>
     </div>

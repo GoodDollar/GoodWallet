@@ -345,7 +345,7 @@ export class RestrictedEip1193Provider {
     }
     const context = this.#captureSigningContext(rawRequest.from)
     if (
-      rawRequest.chainId !== undefined &&
+      rawRequest.chainId != null &&
       Number(rawRequest.chainId) !== context.chainId
     ) {
       throw new WidgetProviderError(

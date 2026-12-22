@@ -22,7 +22,9 @@ vi.mock("../store/walletConnectDialogStore", () => ({
 import type { WalletWrapper } from "../utils/WalletWrapper"
 import { approveEIP155Request } from "./EIP155RequestHandlerUtil"
 
-const buildSendTransactionEvent = (transactionChainId?: number | string) =>
+const buildSendTransactionEvent = (
+  transactionChainId?: number | string | null,
+) =>
   ({
     id: 7,
     topic: "topic",
@@ -75,6 +77,14 @@ describe("approveEIP155Request eth_sendTransaction chain handling", () => {
       expect.objectContaining({ chainId: 42220 }),
     )
     expect(response).toMatchObject({ result: "0xhash" })
+  })
+
+  it("treats a null chainId as absent instead of mismatching chain 0", async () => {
+    await approveEIP155Request(wallet, buildSendTransactionEvent(null))
+
+    expect(mockSendTransactionHash).toHaveBeenCalledWith(
+      expect.objectContaining({ chainId: 42220 }),
+    )
   })
 
   it("sends a transaction that carries no chainId on the request chain", async () => {

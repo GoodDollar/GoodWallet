@@ -87,7 +87,7 @@ export async function approveEIP155Request(
         // The user approved the request's chain; a differing chainId inside the
         // transaction must be rejected rather than silently rewritten.
         if (
-          sendTransaction.chainId !== undefined &&
+          sendTransaction.chainId != null &&
           Number(sendTransaction.chainId) !== internalChainId
         ) {
           throw new Error(

@@ -36,6 +36,8 @@ let appKitInstance: AppKit | undefined
 // Logout disconnects without being awaited; a new connection must wait for it,
 // otherwise the late "disconnected" event would end the freshly created session.
 let pendingDisconnect: Promise<void> | undefined
+// A hung disconnect (relay offline, unresponsive wallet) must not block login forever.
+const DISCONNECT_WAIT_TIMEOUT_MS = 3000
 
 // A wallet-operation lock serialises the ensureChain → sign/submit sequence so
 // concurrent operations (e.g. parallel claims) cannot interleave chain switches.
@@ -275,13 +277,26 @@ const ensureChain = async (
   }
 }
 
+const waitForPendingDisconnect = async (): Promise<void> => {
+  if (!pendingDisconnect) return
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+  const disconnectTimeout = new Promise<void>((resolve) => {
+    timeoutId = setTimeout(resolve, DISCONNECT_WAIT_TIMEOUT_MS)
+  })
+  try {
+    await Promise.race([pendingDisconnect, disconnectTimeout])
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 export const getReownSession = async (
   sessionOrigin: string,
   authProvider: string,
   options: GetReownSessionOptions = {},
 ): Promise<ISignerSession> => {
   const { interactive = true, expectedAddress } = options
-  await pendingDisconnect
+  await waitForPendingDisconnect()
   const appKit = await getAppKit()
   const connectedAddress = await connectAddress(appKit, interactive)
 

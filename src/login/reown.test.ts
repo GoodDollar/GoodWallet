@@ -131,6 +131,23 @@ describe("reown - coordinated switching and account monitoring", () => {
       expect(events).toEqual(["disconnected", "session read"])
     })
 
+    it("stops waiting for a hung disconnect after the timeout", async () => {
+      await activateSession()
+      mockDisconnect.mockReturnValue(new Promise<void>(() => {}))
+      vi.useFakeTimers()
+      try {
+        void disconnectReown()
+        const sessionRead = getReownSession("direct", "existing_wallet", {
+          interactive: false,
+          expectedAddress: address,
+        })
+        await vi.advanceTimersByTimeAsync(3000)
+        await expect(sessionRead).resolves.toBeDefined()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it("still lets later session reads proceed after a failed disconnect", async () => {
       await activateSession()
       mockDisconnect.mockRejectedValue(new Error("disconnect failed"))
