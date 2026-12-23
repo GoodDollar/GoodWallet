@@ -12,14 +12,12 @@ const POOL_ABI = parseAbi([
   "function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)",
 ])
 
-// Create a Viem public client for Celo
-const celoClient = getViemClient(CELO_CHAIN_ID)
-
 /**
  * Fetches G$ price from Uniswap V3 pool on Celo
  * @returns Formatted price or undefined if fetch fails
  */
 export const getGoodDollarPrice = async (): Promise<string | undefined> => {
+  const celoClient = await getViemClient(CELO_CHAIN_ID)
   // Read pool data
   const slot0 = await celoClient.readContract({
     address: POOL_ADDRESS,

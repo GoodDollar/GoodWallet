@@ -204,7 +204,7 @@ export type AnalyticsEvent =
       toChainId: number
       fromTokenSymbol: string
       toTokenSymbol: string
-      amount: string
+      amount: number
       usdAmount: number
     }
   | {
@@ -213,7 +213,7 @@ export type AnalyticsEvent =
       toChainId: number
       fromTokenSymbol: string
       toTokenSymbol: string
-      amount: string
+      amount: number
       reason: string
     }
   | {

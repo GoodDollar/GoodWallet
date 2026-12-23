@@ -17,7 +17,7 @@ import { configureContracts } from "../config"
 import { getG$ContractAddress } from "../contracts/pool"
 import { type ChainId, GOODDOLLAR_NETS } from "../types"
 import { formatG$ } from "../utils"
-import { identityStore } from "./identityStore"
+import { type IdentityState, identityStore } from "./identityStore"
 import { getTx } from "./utils"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
@@ -113,14 +113,66 @@ const actions = {
   },
 }
 
-const refresh = async (chainId: ChainId, address: string | undefined) => {
-  try {
-    if (!address) {
-      actions.setError(chainId, "No address")
-      return
-    }
+type ClaimInput = { address: string; identityKey: string }
+const inFlight = new Map<ChainId, ClaimInput & { queued: boolean }>()
+const lastInput = new Map<ChainId, ClaimInput>()
 
-    const identity = identityStore[chainId]
+function claimIdentityKey(identity: IdentityState): string {
+  if (identity.isLoading) return "loading"
+  if (identity.isError) return "error"
+  if (!identity.isWhitelisted) return "not-whitelisted"
+  return `${identity.whitelistedRoot.toLowerCase()}:${identity.whitelistedOnChainOrDefault}`
+}
+
+function sameInput(a: ClaimInput | undefined, b: ClaimInput): boolean {
+  return a?.address === b.address && a.identityKey === b.identityKey
+}
+
+const retryAt = new Map<ChainId, number>()
+const RETRY_INTERVAL_MS = 30_000
+
+const refresh = async (
+  chainId: ChainId,
+  address: string | undefined,
+  explicit = false,
+  queueIfBusy = explicit,
+) => {
+  if (!address) {
+    inFlight.delete(chainId)
+    lastInput.delete(chainId)
+    retryAt.delete(chainId)
+    actions.setError(chainId, "No address")
+    return
+  }
+  const identity = identityStore[chainId]
+  const attempt = {
+    address,
+    identityKey: claimIdentityKey(identity),
+    queued: false,
+  }
+  const previous = inFlight.get(chainId)
+  if (previous && sameInput(previous, attempt)) {
+    // Preserve the displayed claim for ordinary user refreshes, but discard
+    // the old observation and run one new read after it settles.
+    if (queueIfBusy) previous.queued = true
+    if (explicit) claimUBIStore[chainId] = { status: "idle" }
+    return
+  }
+  // An identity change for the same session invalidates the previous claim
+  // result immediately. Start a fresh read rather than suppressing it behind
+  // an in-flight request whose whitelist/root no longer applies.
+  if (explicit || !sameInput(lastInput.get(chainId), attempt)) {
+    claimUBIStore[chainId] = { status: "idle" }
+    lastInput.set(chainId, attempt)
+  }
+  inFlight.set(chainId, attempt)
+  const isCurrent = () =>
+    inFlight.get(chainId) === attempt &&
+    !attempt.queued &&
+    sessionState.addresses?.get("EVM") === address &&
+    claimIdentityKey(identityStore[chainId]) === attempt.identityKey
+  retryAt.delete(chainId)
+  try {
     if (identity.isLoading) {
       return
     }
@@ -157,6 +209,7 @@ const refresh = async (chainId: ChainId, address: string | undefined) => {
       contract.dailyCyclePool() as Promise<bigint>,
     ])
 
+    if (!isCurrent()) return
     if (paused) {
       actions.setError(chainId, "Contract paused")
       return
@@ -183,6 +236,7 @@ const refresh = async (chainId: ChainId, address: string | undefined) => {
         address,
         callData,
       )
+      if (!isCurrent()) return
       actions.setCanClaim(
         chainId,
         amount,
@@ -208,37 +262,65 @@ const refresh = async (chainId: ChainId, address: string | undefined) => {
   } catch (e) {
     console.error("refreshUbiStore", chainId, e)
     const error = e instanceof Error ? e.message : String(e)
-    actions.setError(chainId, error)
+    if (isCurrent()) {
+      actions.setError(chainId, error)
+      retryAt.set(chainId, Date.now() + RETRY_INTERVAL_MS)
+    }
     return
+  } finally {
+    if (inFlight.get(chainId) === attempt) {
+      inFlight.delete(chainId)
+      if (attempt.queued && sessionState.addresses?.get("EVM") === address)
+        void refresh(chainId, address)
+    }
   }
 }
 
-export const refreshUbiStore = (chainId: ChainId | "all") => {
+const refreshChains = (
+  chainId: ChainId | "all",
+  explicit = false,
+  queueIfBusy = explicit,
+) => {
   const address = sessionState.addresses?.get("EVM")
-  if (chainId === "all") {
-    for (const chainId of GOODDOLLAR_NETS) {
-      refresh(chainId, address)
-    }
-  } else {
-    refresh(chainId, address)
-  }
+  for (const id of chainId === "all" ? GOODDOLLAR_NETS : [chainId])
+    void refresh(id, address, explicit, queueIfBusy)
 }
 
-subscribeKey(sessionState, "addresses", () => refreshUbiStore("all"))
-subscribe(identityStore, () => refreshUbiStore("all"))
+// Explicit refreshes invalidate the visible result after claim/sync. Routine
+// page refreshes keep the existing UI, but still queue one observation.
+export const refreshUbiStore = (chainId: ChainId | "all", explicit = true) =>
+  refreshChains(chainId, explicit, true)
 
-setInterval(() => {
-  const now = Date.now()
+subscribeKey(sessionState, "addresses", () => {
   for (const chainId of GOODDOLLAR_NETS) {
-    const claim = claimUBIStore[chainId]
-    if (claim.status === "idle" || claim.status === "error") {
-      continue
-    }
-    // This is only true from 12:00 UTC and until the first claim for that cycle has been made.
-    if (now > claim.nextClaim) {
-      refreshUbiStore(chainId)
-    }
+    claimUBIStore[chainId] = { status: "idle" }
+    inFlight.delete(chainId)
+    lastInput.delete(chainId)
+    retryAt.delete(chainId)
   }
-}, 1000)
+  refreshChains("all")
+})
+subscribe(identityStore, () => refreshChains("all"))
 
-refreshUbiStore("all")
+if (typeof window !== "undefined")
+  setInterval(() => {
+    if (document.visibilityState !== "visible") return
+    const now = Date.now()
+    for (const chainId of GOODDOLLAR_NETS) {
+      const claim = claimUBIStore[chainId]
+      if (claim.status === "idle") continue
+      if (claim.status === "error") {
+        const nextRetry = retryAt.get(chainId)
+        if (nextRetry !== undefined && now >= nextRetry) {
+          refreshChains(chainId)
+        }
+        continue
+      }
+      // This is only true from 12:00 UTC and until the first claim for that cycle has been made.
+      if (now > claim.nextClaim) {
+        refreshChains(chainId)
+      }
+    }
+  }, 1000)
+
+refreshChains("all")

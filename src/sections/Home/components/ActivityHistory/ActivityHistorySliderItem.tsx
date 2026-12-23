@@ -1,9 +1,16 @@
 import type React from "react"
+import useSWR from "swr"
 import useSWRImmutable from "swr/immutable"
 import { Button } from "ui"
 
 import { formatUnits } from "ethers-utils"
-import { AVAILABLE_CHAINS, toExplorerUrl } from "@/chain/chains"
+import { BASE_CHAIN_ID, OPTIMISM_CHAIN_ID } from "@/chain/chain-ids"
+import {
+  AVAILABLE_CHAINS,
+  AVAILABLE_EVM_CHAINS,
+  toExplorerUrl,
+} from "@/chain/chains"
+import { getTransactionGasFee } from "@/chain/provider/EVM/viemClients"
 import { getChainProvider } from "@/chain/provider/provider"
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
 import { truncateString } from "@/components/Utils/format"
@@ -11,35 +18,10 @@ import {
   formatTokenAmount,
   formatTokenValue,
 } from "@/components/Utils/tokenFormat"
-import { config } from "@/config"
 import { useSelectedCurrency } from "@/stores/currencyStore"
 
 import type { ActivityHistoryItem } from "./ActivityHistoryItem"
 import styles from "./ActivityHistorySliderItem.module.css"
-
-export async function getTransactionGasPrice([txHash, chainId]: [
-  string,
-  number,
-]): Promise<number | null> {
-  const url = config.rpcUrls[chainId]
-  if (!url) return null
-  if (!url.includes("alchemy")) return null
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "eth_getTransactionByHash",
-      params: [txHash],
-    }),
-  })
-  const json = await res.json()
-  // Return the numeric value of gasPrice if present.
-  return json.result && json.result.gasPrice
-    ? parseInt(json.result.gasPrice, 16)
-    : null
-}
 
 export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
   const { data: ens } = useSWRImmutable(
@@ -50,16 +32,28 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
 
   const selectedCurrency = useSelectedCurrency()
 
-  // Fetch gas price using the transaction hash and chainId only if sliderItem.gas is not provided.
-  const { data: fetchedGas } = useSWRImmutable(
-    sliderItem.gas ? null : [sliderItem.txHash, sliderItem.chainId],
-    getTransactionGasPrice,
+  // Fetch actual gas fee using the transaction hash and chainId only if sliderItem.gas is not provided.
+  const { data: fetchedGas } = useSWR(
+    sliderItem.gas != null || !AVAILABLE_EVM_CHAINS.has(sliderItem.chainId)
+      ? null
+      : ([sliderItem.txHash, sliderItem.chainId] as [string, number]),
+    getTransactionGasFee,
+    {
+      // Pending/pruned receipts or transient RPC failures can return null.
+      // Recheck when reopened/refocused/reconnected, not on a polling loop.
+      refreshInterval: 0,
+      dedupingInterval: 30_000,
+      focusThrottleInterval: 30_000,
+      shouldRetryOnError: false,
+    },
   )
 
-  // If sliderItem.gas exists, use it; otherwise convert fetchedGas using the native token decimals.
+  // If sliderItem.gas exists, use it; otherwise convert the receipt fee using native token decimals.
   const displayedGasFee =
     sliderItem.gas ??
-    (fetchedGas && formatUnits(fetchedGas, sliderItem.nativeToken?.decimals))
+    (fetchedGas != null
+      ? formatUnits(fetchedGas, sliderItem.nativeToken?.decimals)
+      : null)
 
   const chain = AVAILABLE_CHAINS.get(sliderItem.chainId)
 
@@ -109,7 +103,16 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
         </div>
       </SliderRow>
       {displayedGasFee ? (
-        <SliderRow label="Gas fee">
+        <SliderRow
+          label={
+            // Indexed gas and RPC receipt execution amounts do not consistently
+            // include OP Stack L1 data/operator fees.
+            sliderItem.chainId === BASE_CHAIN_ID ||
+            sliderItem.chainId === OPTIMISM_CHAIN_ID
+              ? "Execution gas fee"
+              : "Gas fee"
+          }
+        >
           <div className="font-semibold" translate="no">
             <TwoElementStacked
               el1={formatTokenAmount(
