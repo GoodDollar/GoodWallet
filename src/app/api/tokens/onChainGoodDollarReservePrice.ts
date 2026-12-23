@@ -89,7 +89,7 @@ export const getReserveGoodDollarPrice = async (
     throw new Error(`Mento exchange provider is not configured for ${network}`)
   }
 
-  const client = getViemClient(chainId)
+  const client = await getViemClient(chainId)
   const goodDollar = getAddress(goodDollarAddress)
   const exchanges = await client.readContract({
     address: exchangeProvider,
