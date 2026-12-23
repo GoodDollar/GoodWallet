@@ -17,6 +17,31 @@ import { unlockBubbleClient } from "./unlock"
 
 export type { SodaTokenBalance }
 
+/**
+ * SWR's default comparer (dequal/lite) treats any two Maps as equal, so a refreshed balance Map was dropped and
+ * the cached one kept. Compare the entries instead.
+ */
+export const sameSodaBalances = (
+  a?: Map<string, SodaTokenBalance>,
+  b?: Map<string, SodaTokenBalance>,
+) => {
+  if (a === b) return true
+  if (!(a instanceof Map) || !(b instanceof Map) || a.size !== b.size)
+    return false
+  for (const [key, x] of a) {
+    const y = b.get(key)
+    if (
+      !y ||
+      x.token !== y.token ||
+      x.publicBalance !== y.publicBalance ||
+      x.privateBalance !== y.privateBalance ||
+      x.privateBalanceError !== y.privateBalanceError
+    )
+      return false
+  }
+  return true
+}
+
 const SWR_KEY = "sodaBalances"
 
 /** Re-renders when a Bubble key is stored or forgotten (onboarding, logout). */
@@ -90,6 +115,7 @@ export const useSodaBalances = (
       // No `keepPreviousData`: a new key means another account or key state, whose balances must never show the
       // previous one's decrypted amounts.
       revalidateOnFocus: false,
+      compare: sameSodaBalances,
     },
   )
 
