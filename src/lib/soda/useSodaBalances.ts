@@ -54,10 +54,15 @@ export const useSodaClient = (
   )
 }
 
-/** Revalidates every cached Bubble balance (after a shield, unshield or private send). */
+/**
+ * Revalidates every cached Bubble balance (after a shield, unshield or private send). `populateCache: false` keeps
+ * the cached balances in place until the refetch lands (and when it fails); without it SWR first writes the
+ * `undefined` passed as data into the cache.
+ */
 export const refreshSodaBalances = () =>
   globalMutate((key) => Array.isArray(key) && key[0] === SWR_KEY, undefined, {
     revalidate: true,
+    populateCache: false,
   })
 
 /**

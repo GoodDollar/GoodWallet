@@ -63,6 +63,7 @@ import {
   randomBytes,
   xorBytes,
 } from "./crypto"
+import { BroadcastOutcomeUnknownError } from "./errors"
 import { TYPICAL_GAS } from "./fees"
 import type { UserKeyStore } from "./keyStore"
 import type { BubbleProxyClient } from "./proxy"
@@ -450,6 +451,21 @@ describe("reads", () => {
     expect(proxy.encryptToUser).not.toHaveBeenCalled()
   })
 
+  it("rejects when the key is cleared during the balance read, instead of answering a zero balance", async () => {
+    chain.balanceHandle = 0n
+    const client = makeClient()
+    const read = mocks.publicClient.readContract.getMockImplementation()
+    mocks.publicClient.readContract.mockImplementation(async (call) => {
+      if (call.functionName === "confidentialBalanceOf") client.forgetKey()
+      return read?.(call)
+    })
+    await expect(client.readPrivateBalance(TOKEN)).rejects.toMatchObject({
+      name: "BubbleLockedError",
+    })
+    // The shortcut itself stays: a zero amount handle in a transfer event must read as "moved zero" even when locked.
+    await expect(client.decryptHandle(0n)).resolves.toBe(0n)
+  })
+
   it("decryptHandle requires a key", async () => {
     await expect(makeClient(false).decryptHandle(5n)).rejects.toThrow(
       "Unlock your private balance first.",
@@ -811,6 +827,21 @@ describe("sendConfidential", () => {
     await expect(
       makeClient().sendConfidential(TOKEN, RECIPIENT, 50n),
     ).rejects.toThrow("Not enough public G$ to shield.")
+    expect(mocks.sendTx).not.toHaveBeenCalled()
+  })
+
+  it("rejects with BubbleLockedError, before any transaction, when the key is cleared during the balance read", async () => {
+    chain.publicBalance = 100n
+    chain.balanceHandle = 0n
+    const client = makeClient()
+    const read = mocks.publicClient.readContract.getMockImplementation()
+    mocks.publicClient.readContract.mockImplementation(async (call) => {
+      if (call.functionName === "confidentialBalanceOf") client.forgetKey()
+      return read?.(call)
+    })
+    await expect(
+      client.sendConfidential(TOKEN, RECIPIENT, 60n),
+    ).rejects.toMatchObject({ name: "BubbleLockedError" })
     expect(mocks.sendTx).not.toHaveBeenCalled()
   })
 
@@ -1189,5 +1220,100 @@ describe("broadcast recovery", () => {
       warn.mockRestore()
       vi.useRealTimers()
     }
+  })
+
+  const SIGNED = "0x02f86c82a4ec0584" as Hex
+  const failAfterSigning = (error: Error) => {
+    vi.mocked(signer.signTransaction).mockResolvedValue(SIGNED)
+    mocks.sendTx.mockImplementation(async (txSigner: EVMSigner) => {
+      await txSigner.signTransaction({})
+      throw error
+    })
+  }
+
+  it("keeps the signed hash in a BroadcastOutcomeUnknownError when no lookup could find the transaction", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    try {
+      setPrivate(100n)
+      const cause = new Error("failed to fetch")
+      failAfterSigning(cause)
+      // The same outage fails every lookup: nothing says the node rejected the transaction.
+      mocks.publicClient.getTransaction.mockRejectedValue(
+        new Error("HTTP request failed"),
+      )
+
+      const result = makeClient()
+        .sendConfidential(TOKEN, RECIPIENT, 60n)
+        .catch((error: unknown) => error)
+      await flushUntil(
+        () => mocks.publicClient.getTransaction.mock.calls.length > 0,
+      )
+      await vi.advanceTimersByTimeAsync(4_500)
+
+      const error = await result
+      expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError)
+      expect(error).toMatchObject({
+        hash: keccak256(SIGNED),
+        cause,
+        message: "failed to fetch",
+      })
+      expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("rethrows a stale-nonce rejection as is: the node refused those bytes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      setPrivate(100n)
+      const cause = new Error("nonce too low")
+      failAfterSigning(cause)
+      mocks.publicClient.getTransaction.mockRejectedValue(
+        Object.assign(new Error("not found"), {
+          name: "TransactionNotFoundError",
+        }),
+      )
+
+      const result = makeClient()
+        .sendConfidential(TOKEN, RECIPIENT, 60n)
+        .catch((error: unknown) => error)
+      await flushUntil(() => mocks.sendTx.mock.calls.length > 0)
+      await vi.advanceTimersByTimeAsync(4_500)
+
+      expect(await result).toBe(cause)
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it("rethrows an error raised before anything was signed as is", async () => {
+    setPrivate(100n)
+    const cause = new Error("user rejected the request")
+    mocks.sendTx.mockRejectedValue(cause)
+    await expect(
+      makeClient().sendConfidential(TOKEN, RECIPIENT, 60n),
+    ).rejects.toBe(cause)
+    expect(mocks.publicClient.getTransaction).not.toHaveBeenCalled()
+  })
+
+  it("isTransactionKnown: true when found, false when not found, rejects when the lookup fails", async () => {
+    const client = makeClient()
+    const hash = keccak256(SIGNED)
+    await expect(client.isTransactionKnown(hash)).resolves.toBe(true)
+    mocks.publicClient.getTransaction.mockRejectedValueOnce(
+      Object.assign(new Error("not found"), {
+        name: "TransactionNotFoundError",
+      }),
+    )
+    await expect(client.isTransactionKnown(hash)).resolves.toBe(false)
+    mocks.publicClient.getTransaction.mockRejectedValueOnce(
+      new Error("HTTP request failed"),
+    )
+    await expect(client.isTransactionKnown(hash)).rejects.toThrow(
+      "HTTP request failed",
+    )
   })
 })

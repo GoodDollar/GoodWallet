@@ -32,6 +32,29 @@ export class NothingSentError extends Error {
   }
 }
 
+/**
+ * A transaction was signed and handed to the node, the broadcast failed, and the node could not be shown to know the
+ * transaction: it may still have been accepted (a lost response, lookups failing in the same outage or answered by a
+ * lagging node). `hash` is the hash of the signed bytes; look it up before sending the same call again, since a
+ * second confidential transfer is a second payment.
+ *
+ * The message is the broadcast error's own (kept as `cause`), so error copy does not change with the wrapping.
+ */
+export class BroadcastOutcomeUnknownError extends Error {
+  readonly hash: Hash
+  readonly cause: unknown
+  constructor(hash: Hash, cause: unknown) {
+    super(
+      cause instanceof Error
+        ? cause.message
+        : `The transaction may not have been sent (${hash}).`,
+    )
+    this.name = "BroadcastOutcomeUnknownError"
+    this.hash = hash
+    this.cause = cause
+  }
+}
+
 /** The transaction was mined and reverted. */
 export class TransactionRevertedError extends Error {
   readonly hash: Hash

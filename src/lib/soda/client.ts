@@ -55,7 +55,11 @@ import {
   keyBytesToHex,
   reconstructUserKey,
 } from "./crypto"
-import { BubbleKeyClearedError, BubbleLockedError } from "./errors"
+import {
+  BroadcastOutcomeUnknownError,
+  BubbleKeyClearedError,
+  BubbleLockedError,
+} from "./errors"
 import {
   FALLBACK_GAS,
   type GasStep,
@@ -68,8 +72,10 @@ import {
   type UserKeyStore,
 } from "./keyStore"
 import {
+  isStaleNonceError,
   recoverBroadcastHash,
   retryOnStaleNonce,
+  signedTransactionHash,
   waitForNonceAbove,
 } from "./nonce"
 import { type BubbleProxyClient, createBubbleProxyClient } from "./proxy"
@@ -249,6 +255,7 @@ export type {
   ConfirmConfidentialTransferParams,
 } from "./confirmTransfer"
 export {
+  BroadcastOutcomeUnknownError,
   BubbleKeyClearedError,
   BubbleLockedError,
   ConfidentialTransferMismatchError,
@@ -400,7 +407,8 @@ export class SodaClient {
 
   /**
    * Decrypted private balance in underlying units. `null` means locked (not onboarded), i.e. unknown: it must never
-   * be treated as zero. Rejects when the handle cannot be read or decrypted.
+   * be treated as zero. Rejects when the handle cannot be read or decrypted, and with `BubbleLockedError` when the
+   * key is cleared (logout) during the read.
    */
   async readPrivateBalance(token: BubbleToken): Promise<bigint | null> {
     if (!this.isOnboarded()) return null
@@ -410,6 +418,9 @@ export class SodaClient {
       functionName: "confidentialBalanceOf",
       args: [this.account],
     })
+    // `decryptHandle` answers the zero handle without the key, so check here that the key outlived the read: the
+    // balance of an account locked meanwhile is unknown, never zero.
+    if (!this.isOnboarded()) throw new BubbleLockedError()
     return toUnderlyingUnits(token, await this.decryptHandle(BigInt(handle)))
   }
 
@@ -567,6 +578,10 @@ export class SodaClient {
    * A transaction that was already signed and reached the node is never signed again at a higher nonce: when the
    * node answers "already known", or knows the hash of the bytes just signed, that hash is returned as the broadcast
    * result instead of an error or a retry (a second `confidentialTransfer` would be a second payment).
+   *
+   * When a signed transaction failed to broadcast and could not be found either, its fate is unknown (the node may
+   * have accepted it while the lookups failed or lagged): the error is rethrown as `BroadcastOutcomeUnknownError`
+   * carrying the signed hash, so the caller can look it up (`isTransactionKnown`) before sending the call again.
    */
   async #send(to: Address, data: Hex, fallbackGas: bigint): Promise<Hash> {
     const chainId = this.network.chainId
@@ -596,7 +611,7 @@ export class SodaClient {
           const recovered = await recoverBroadcastHash(
             signedTx,
             error,
-            (signedHash) => this.#isTransactionKnown(signedHash),
+            (signedHash) => this.isTransactionKnown(signedHash),
           )
           if (!recovered) return undefined
           console.warn(
@@ -611,14 +626,26 @@ export class SodaClient {
             error,
           ),
       },
-    )
+    ).catch((error) => {
+      // A stale-nonce error means the node rejected these bytes; any other error after signing settles nothing.
+      if (signedTx && !isStaleNonceError(error)) {
+        throw new BroadcastOutcomeUnknownError(
+          signedTransactionHash(signedTx),
+          error,
+        )
+      }
+      throw error
+    })
     // Confirmation is tracked through the viem client below; keep a revert from surfacing as unhandled.
     trxMinedPromise?.catch(() => {})
     return hash as Hash
   }
 
-  /** Whether the node knows `hash`, pending or mined. A failed lookup rejects (the caller treats it as unknown). */
-  async #isTransactionKnown(hash: Hash): Promise<boolean> {
+  /**
+   * Whether the node knows `hash`, pending or mined. A failed lookup rejects: that is "unknown", not "not known".
+   * `false` from a load-balanced RPC right after a broadcast is not final either (see `recoverBroadcastHash`).
+   */
+  async isTransactionKnown(hash: Hash): Promise<boolean> {
     try {
       await this.publicClient.getTransaction({ hash })
       return true
