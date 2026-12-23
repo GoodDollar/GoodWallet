@@ -72,6 +72,7 @@ import {
   type UserKeyStore,
 } from "./keyStore"
 import {
+  isDefiniteRejectionError,
   isStaleNonceError,
   recoverBroadcastHash,
   retryOnStaleNonce,
@@ -582,6 +583,8 @@ export class SodaClient {
    * When a signed transaction failed to broadcast and could not be found either, its fate is unknown (the node may
    * have accepted it while the lookups failed or lagged): the error is rethrown as `BroadcastOutcomeUnknownError`
    * carrying the signed hash, so the caller can look it up (`isTransactionKnown`) before sending the call again.
+   * An error in which the node plainly refused the bytes (stale nonce, insufficient funds for gas, fee cap, intrinsic
+   * gas) is rethrown as is: nothing was sent.
    */
   async #send(to: Address, data: Hex, fallbackGas: bigint): Promise<Hash> {
     const chainId = this.network.chainId
@@ -627,8 +630,13 @@ export class SodaClient {
           ),
       },
     ).catch((error) => {
-      // A stale-nonce error means the node rejected these bytes; any other error after signing settles nothing.
-      if (signedTx && !isStaleNonceError(error)) {
+      // A stale-nonce error or a plain refusal (e.g. insufficient funds for gas) means the node rejected these
+      // bytes; any other error after signing settles nothing.
+      if (
+        signedTx &&
+        !isStaleNonceError(error) &&
+        !isDefiniteRejectionError(error)
+      ) {
         throw new BroadcastOutcomeUnknownError(
           signedTransactionHash(signedTx),
           error,

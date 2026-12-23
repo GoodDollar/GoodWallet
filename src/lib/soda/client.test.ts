@@ -1289,6 +1289,35 @@ describe("broadcast recovery", () => {
     }
   })
 
+  it.each([
+    "insufficient funds for gas * price + value",
+    "intrinsic gas too low",
+    "max fee per gas less than block base fee",
+  ])("rethrows a definite node rejection as is, not as an unknown outcome: %s", async (message) => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    try {
+      setPrivate(100n)
+      const cause = new Error(message)
+      failAfterSigning(cause)
+      mocks.publicClient.getTransaction.mockRejectedValue(
+        Object.assign(new Error("not found"), {
+          name: "TransactionNotFoundError",
+        }),
+      )
+
+      const result = makeClient()
+        .sendConfidential(TOKEN, RECIPIENT, 60n)
+        .catch((error: unknown) => error)
+      await flushUntil(() => mocks.sendTx.mock.calls.length > 0)
+      await vi.advanceTimersByTimeAsync(4_500)
+
+      expect(await result).toBe(cause)
+      expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("rethrows an error raised before anything was signed as is", async () => {
     setPrivate(100n)
     const cause = new Error("user rejected the request")

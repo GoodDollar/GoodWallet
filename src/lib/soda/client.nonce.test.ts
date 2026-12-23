@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   BROADCAST_PROBE_DELAYS_MS,
   isAlreadyKnownError,
+  isDefiniteRejectionError,
   isStaleNonceError,
   recoverBroadcastHash,
   retryOnStaleNonce,
@@ -52,6 +53,31 @@ describe("isStaleNonceError", () => {
     new Error("Known transaction"),
   ])("never treats an accepted transaction as retryable: %o", (error) => {
     expect(isStaleNonceError(error)).toBe(false)
+  })
+})
+
+describe("isDefiniteRejectionError", () => {
+  it.each([
+    new Error("insufficient funds for gas * price + value"),
+    { code: "INSUFFICIENT_FUNDS", shortMessage: "insufficient funds" },
+    { shortMessage: "failed", cause: { details: "intrinsic gas too low" } },
+    new Error("max fee per gas less than block base fee"),
+    new Error("tx fee (1.50 ether) exceeds the configured cap (1.00 ether)"),
+  ])("matches %o", (error) => {
+    expect(isDefiniteRejectionError(error)).toBe(true)
+  })
+
+  // None of these says the node refused the bytes: the transaction may be live.
+  it.each([
+    new Error("failed to fetch"),
+    new Error("request timed out"),
+    new Error("already known"),
+    new Error("nonce too low"),
+    { code: "UNKNOWN_ERROR" },
+    null,
+    undefined,
+  ])("ignores %o", (error) => {
+    expect(isDefiniteRejectionError(error)).toBe(false)
   })
 })
 

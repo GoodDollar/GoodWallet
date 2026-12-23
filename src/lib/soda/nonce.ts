@@ -31,6 +31,21 @@ const ALREADY_KNOWN_PATTERNS = [
   /already imported/i,
 ]
 
+/**
+ * The node refused the signed bytes outright (the account cannot pay for them, or the gas / fee fields are invalid):
+ * that transaction is in no pool and never will be.
+ */
+const DEFINITE_REJECTION_PATTERNS = [
+  /insufficient funds for (gas|intrinsic transaction cost|transfer)/i,
+  /\bINSUFFICIENT_FUNDS\b/,
+  /gas \* price \+ value/i,
+  /intrinsic gas too low/i,
+  /(max fee per gas|fee cap) less than block base fee/i,
+  /max priority fee per gas higher than max fee per gas/i,
+  /tx fee \([^)]*\) exceeds the configured cap/i,
+  /exceeds block gas limit/i,
+]
+
 const collectErrorText = (error: unknown, depth = 0): string[] => {
   if (depth > 4 || error === null || error === undefined) return []
   if (typeof error === "string") return [error]
@@ -64,6 +79,13 @@ export const isStaleNonceError = (error: unknown): boolean =>
 /** True when the node reports it already holds this exact signed transaction: it is live, not rejected. */
 export const isAlreadyKnownError = (error: unknown): boolean =>
   matchesAny(error, ALREADY_KNOWN_PATTERNS)
+
+/**
+ * True when the node plainly refused the transaction (insufficient funds for gas, fee cap, intrinsic gas): unlike a
+ * network failure, the error itself settles that the signed bytes were not accepted.
+ */
+export const isDefiniteRejectionError = (error: unknown): boolean =>
+  matchesAny(error, DEFINITE_REJECTION_PATTERNS)
 
 /** The hash of a signed, serialized transaction (legacy or typed): keccak256 of the bytes that are broadcast. */
 export const signedTransactionHash = (signedTx: Hex): Hash =>
