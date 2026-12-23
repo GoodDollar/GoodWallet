@@ -1,5 +1,36 @@
 import { withSentryConfig } from "@sentry/nextjs"
 
+// Bubble privacy (Soda Labs ERC-7984 confidential tokens). Off unless the flag is exactly "true" and a proxy URL is
+// configured; see .env.example. The proxy must be https in production (http only for local dev), otherwise onboarding
+// signatures and re-encrypted handles would travel in plaintext; an unusable URL leaves Bubble off instead of failing.
+const resolveBubbleProxyUrl = () => {
+  const raw = process.env.BUBBLE_CELO_PROXY_URL
+  if (process.env.NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED !== "true" || !raw) {
+    return undefined
+  }
+  let parsed
+  try {
+    parsed = new URL(raw)
+  } catch {
+    console.warn(
+      "Bubble privacy disabled: BUBBLE_CELO_PROXY_URL is not a valid URL",
+    )
+    return undefined
+  }
+  const { protocol } = parsed
+  const allowed =
+    protocol === "https:" ||
+    (protocol === "http:" && process.env.NODE_ENV !== "production")
+  if (!allowed) {
+    console.warn(
+      `Bubble privacy disabled: BUBBLE_CELO_PROXY_URL must use https (got ${protocol})`,
+    )
+    return undefined
+  }
+  return parsed.origin + parsed.pathname.replace(/\/+$/, "")
+}
+const bubbleProxyUrl = resolveBubbleProxyUrl()
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactCompiler: true,
@@ -42,6 +73,12 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA,
     TAMAGUI_TARGET: "web",
+    // The Bubble environment the user's AES key belongs to (the proxy actually used), see src/lib/soda/config.ts.
+    // Always set, and empty without a usable proxy: src/lib/soda/flags.ts keeps Bubble off in the browser unless it
+    // is non-empty, and a value here overrides one set by hand in the environment.
+    NEXT_PUBLIC_BUBBLE_KEY_ENV: bubbleProxyUrl
+      ? new URL(bubbleProxyUrl).host
+      : "",
   },
   images: {
     minimumCacheTTL: 31536000,
@@ -60,6 +97,15 @@ const nextConfig = {
       },
     ],
   },
+  // The Bubble proxy sends no CORS headers, so the browser reaches it through our own origin. Only the two endpoints
+  // the client calls are forwarded; nothing is registered when Bubble privacy is off.
+  rewrites: async () =>
+    bubbleProxyUrl
+      ? ["onboard", "encrypt-to-user"].map((endpoint) => ({
+          source: `/bubble-celo/${endpoint}`,
+          destination: `${bubbleProxyUrl}/${endpoint}`,
+        }))
+      : [],
   redirects: async () => [
     {
       source: "/terms-of-use",

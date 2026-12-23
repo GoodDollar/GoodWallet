@@ -141,6 +141,108 @@ const en: TypedTranslations = {
     scan: "Scan code to receive funds",
     error: "An error occurred while fetching the address.",
   },
+  bubble: {
+    locked: "Locked",
+    unlock: "Unlock private balance",
+    unlockShort: "Unlock private",
+    unlockFailed: "Could not unlock your private balance",
+    unlocking: "Unlocking…",
+    unlockErrors: {
+      signerUnavailable:
+        "Your wallet is not ready to sign. Log in again and try again.",
+      rejected: "The signature was cancelled.",
+      network:
+        "The privacy service is not responding. Check your connection and try again.",
+      proxy:
+        "The privacy service could not create your private key. Please try again.",
+      timeout: "The privacy service took too long to answer. Please try again.",
+      notOnboarded:
+        "The privacy service did not return your private key. Please try again.",
+      unknown: "Something went wrong. Please try again.",
+    },
+    shield: "Shield",
+    unshield: "Unshield",
+    shieldTitle: (symbol) => `Shield ${symbol}`,
+    unshieldTitle: (symbol) => `Unshield ${symbol}`,
+    shieldDescription:
+      "Move public tokens into your private balance. The shielded amount is visible on-chain; private transfers from it are not.",
+    unshieldDescription:
+      "Move tokens from your private balance back to your public balance. The unshielded amount is visible on-chain.",
+    max: "MAX",
+    cancel: "Cancel",
+    success: (action, amount) => `${action}: ${amount}`,
+    failure: (action) => `${action} failed`,
+    unshieldPending:
+      "Unshield submitted. Your tokens are still being released; your balance will update shortly.",
+    exceedsPublicBalance: "Amount exceeds your public balance",
+    exceedsPrivateBalance: "Amount exceeds your private balance",
+    poweredBy: "Bubble by Soda Labs",
+    includesPrivate: (amount) => `incl. ${amount} private`,
+    privateBalanceUnavailable: "Private balance unavailable",
+    privateBalanceUnreadable:
+      "Your private balance could not be read right now, so the amount cannot be checked against it.",
+    shieldUnshield: "Shield / Unshield",
+    pendingClaims: (count) =>
+      count === 1
+        ? "1 unshield is waiting to be claimed"
+        : `${count} unshields are waiting to be claimed`,
+    claim: "Claim",
+    claimSuccess: (symbol) => `Claimed your ${symbol}`,
+    claimNotReady:
+      "Not claimable yet. It may still be being released; try again shortly.",
+    claimSettled:
+      "Nothing left to claim: this unshield is already settled. It was removed from the list.",
+    claimRemove: "Remove from the list",
+    claimRemoveTitle: "Remove this claim from the list?",
+    claimRemoveWarning:
+      "GoodWallet will no longer show a Claim button for this unshield. Unclaimed tokens are not lost: they stay claimable on-chain, but not from GoodWallet.",
+    claimRemoveConfirm: "Remove",
+    unshieldParked:
+      "Your unshield is waiting to be claimed. Claim it from the Shield / Unshield panel.",
+    manage: "Manage private balance",
+    manageUnavailable:
+      "Your wallet is not ready yet. Log in again to manage your private balance.",
+    manageTokenLabel: "Token to manage",
+    manageHintLocked: "Unlock to see your private tokens",
+    manageHintUnlocked: "Shield or unshield your tokens",
+    activityShielded: "Shielded",
+    activityUnshielded: "Unshielded",
+    activitySentPrivately: "Sent",
+    privateBadge: "Private",
+    privateBadgeTitle: "Private: the amount is encrypted on-chain",
+    shieldBadgeTitle:
+      "Moves funds into or out of your private balance; this amount is public on-chain",
+    amountHidden: "Amount hidden",
+    txErrors: {
+      insufficientGas: (nativeSymbol) =>
+        `Not enough ${nativeSymbol} for the network fee. Add a little ${nativeSymbol} and try again.`,
+      rejected: "The transaction was cancelled.",
+      network:
+        "The network is not responding. Check your connection and try again.",
+      pendingTx:
+        "Another transaction is still being processed. Wait a moment and try again.",
+      reverted: "The network rejected this transaction. Nothing was moved.",
+      confirmationTimeout:
+        "Your transaction was sent but is taking longer than usual to confirm. Check the explorer before trying again.",
+      unknown: "Something went wrong. Please try again.",
+    },
+    steps: {
+      prepareKey: "Preparing a one-time key",
+      signOnboarding: "Signing the unlock message",
+      requestKey: "Requesting your private key",
+      confirmApproval: "Waiting for the approval to confirm",
+      confirmShield: "Waiting for the shield to confirm",
+      encryptAmount: "Encrypting the amount",
+      sendTransfer: "Sending the private transfer",
+      confirmUnshield: "Waiting for the unshield request to confirm",
+      confirmClaim: "Waiting for the claim to confirm",
+      approve: (symbol) => `Approving ${symbol}`,
+      shield: (symbol) => `Shielding ${symbol}`,
+      unshield: (symbol) => `Unshielding ${symbol}`,
+      awaitRelease: (symbol) => `Releasing your ${symbol}`,
+      claim: (symbol) => `Claiming your ${symbol}`,
+    },
+  },
   send: {
     amount: "Amount",
     availableFunds: "available to send",

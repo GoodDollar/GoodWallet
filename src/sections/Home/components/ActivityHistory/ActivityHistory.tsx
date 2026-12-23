@@ -14,11 +14,19 @@ import { AVAILABLE_CHAINS_IDS, getChainName } from "@/chain/chains"
 import { LoadingSpinner } from "@/components/Snippet/LoadingSpinner"
 import { type Tx, TxDirection } from "@/hooks/useLedger/types"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSessionContext } from "@/login"
+import {
+  isShieldOperation,
+  PRIVATE_SENT_METHOD,
+  SHIELDED_METHOD,
+  UNSHIELDED_METHOD,
+} from "@/stores/localActivity"
 import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 
-import { ActivityHistoryItem } from "./ActivityHistoryItem"
+import type { ActivityHistoryItem } from "./ActivityHistoryItem"
 import { SliderItem } from "./ActivityHistorySliderItem"
+import { ActivityList } from "./ActivityList"
 import { ChainSelectorSliderRow } from "./ChainSelectorSliderRow"
 
 export const ActivityHistory = () => {
@@ -66,6 +74,23 @@ export const ActivityHistory = () => {
 
   const mapTxListToActivityHistoryItemList = useCallback(
     (txList: Tx[]): ActivityHistoryItem[] => {
+      const activityLabel = (tx: Tx) => {
+        if (BUBBLE_PRIVACY_ENABLED && tx.isPrivate) {
+          if (tx.method === SHIELDED_METHOD) {
+            return translations.bubble.activityShielded
+          }
+          if (tx.method === UNSHIELDED_METHOD) {
+            return translations.bubble.activityUnshielded
+          }
+          if (tx.method === PRIVATE_SENT_METHOD) {
+            return translations.bubble.activitySentPrivately
+          }
+        }
+        return (
+          tx.method ??
+          (tx.txDirection === TxDirection.INCOMING ? "Received" : "Sent")
+        )
+      }
       return txList
         .map((tx) => {
           if (
@@ -98,9 +123,7 @@ export const ActivityHistory = () => {
             tokenAddress: tx.tokenAddress,
             direction: tx.txDirection,
             timeStamp: new Date(tx.timestamp * 1000),
-            label:
-              tx.method ??
-              (tx.txDirection === TxDirection.INCOMING ? "Received" : "Sent"),
+            label: activityLabel(tx),
             name: token?.name ?? "",
             from: tx.from,
             to: tx.to,
@@ -114,10 +137,12 @@ export const ActivityHistory = () => {
             }),
             incoming: tx.txDirection === TxDirection.INCOMING,
             showChainName: selectedChainId === null,
+            isPrivate: BUBBLE_PRIVACY_ENABLED && !!tx.isPrivate,
+            isShieldOperation: isShieldOperation(tx.method),
           }
         })
     },
-    [tokens, prices, selectedChainId],
+    [tokens, prices, selectedChainId, translations],
   )
 
   const normalizedTransactions = useMemo(() => {
@@ -143,21 +168,6 @@ export const ActivityHistory = () => {
     ]
   }, [normalizedTransactions])
 
-  const ActivityList = () => {
-    return (
-      <div>
-        {normalizedTransactionFilteredBySelectedChain.map((item, index) => (
-          <ActivityHistoryItem
-            key={index}
-            historyItem={item}
-            onClick={onExpandItem(item)}
-            renderingAllTokens={selectedChainId == null}
-          />
-        ))}
-      </div>
-    )
-  }
-
   return (
     <div className="h-full">
       <div className="flex py-2">
@@ -179,7 +189,11 @@ export const ActivityHistory = () => {
           <LoadingSpinner />
         </div>
       ) : normalizedTransactionFilteredBySelectedChain.length > 0 ? (
-        <ActivityList />
+        <ActivityList
+          items={normalizedTransactionFilteredBySelectedChain}
+          onExpandItem={onExpandItem}
+          renderingAllTokens={selectedChainId == null}
+        />
       ) : (
         <div className="flex flex-col items-center justify-center min-h-[300px] gap-4 mt-[5%] filter grayscale">
           <Image src={Slide3} alt="" width={64} height={64} />

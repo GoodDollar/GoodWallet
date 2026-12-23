@@ -3,12 +3,34 @@ import { describe, expect, it } from "vitest"
 import type { SelectedCurrency } from "@/stores/currencyStore"
 
 import {
+  formatMaxLabel,
   formatTokenAmount,
   formatTokenPrice,
   formatTokenValue,
 } from "./tokenFormat"
 
 describe("tokenFormat", () => {
+  describe("formatMaxLabel", () => {
+    it("appends the formatted available amount", () => {
+      expect(formatMaxLabel("MAX", "58.0612")).toBe("MAX 58.06")
+      expect(formatMaxLabel("MAX", "50")).toBe("MAX 50")
+      expect(formatMaxLabel("MAX", "1500")).toBe("MAX 1.5K")
+      expect(formatMaxLabel("MAKS", 10, "G$")).toBe("MAKS 10 G$")
+    })
+
+    it("shows a zero balance", () => {
+      expect(formatMaxLabel("MAX", "0")).toBe("MAX 0")
+      expect(formatMaxLabel("MAX", 0)).toBe("MAX 0")
+    })
+
+    it("falls back to the bare label while the amount is unknown", () => {
+      expect(formatMaxLabel("MAX", undefined)).toBe("MAX")
+      expect(formatMaxLabel("MAX", null)).toBe("MAX")
+      expect(formatMaxLabel("MAX", "")).toBe("MAX")
+      expect(formatMaxLabel("MAX", "abc")).toBe("MAX")
+    })
+  })
+
   describe("formatTokenAmount", () => {
     it("should format zero amount", () => {
       expect(formatTokenAmount(0, "G$")).toBe("0 G$")

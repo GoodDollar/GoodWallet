@@ -142,6 +142,107 @@ const da: TypedTranslations = {
     scan: "Scan kode for at modtage midler",
     error: "Der opstod en fejl under hentning af adressen.",
   },
+  bubble: {
+    locked: "Låst",
+    unlock: "Lås privat saldo op",
+    unlockShort: "Lås privat op",
+    unlockFailed: "Kunne ikke låse din private saldo op",
+    unlocking: "Låser op…",
+    unlockErrors: {
+      signerUnavailable:
+        "Din wallet er ikke klar til at signere. Log ind igen og prøv igen.",
+      rejected: "Signaturen blev annulleret.",
+      network:
+        "Privatlivstjenesten svarer ikke. Tjek din forbindelse og prøv igen.",
+      proxy:
+        "Privatlivstjenesten kunne ikke oprette din private nøgle. Prøv igen.",
+      timeout: "Privatlivstjenesten var for længe om at svare. Prøv igen.",
+      notOnboarded:
+        "Privatlivstjenesten returnerede ikke din private nøgle. Prøv igen.",
+      unknown: "Noget gik galt. Prøv igen.",
+    },
+    shield: "Beskyt",
+    unshield: "Frigiv",
+    shieldTitle: (symbol) => `Beskyt ${symbol}`,
+    unshieldTitle: (symbol) => `Frigiv ${symbol}`,
+    shieldDescription:
+      "Flyt offentlige tokens til din private saldo. Det beskyttede beløb er synligt on-chain; private overførsler derfra er ikke.",
+    unshieldDescription:
+      "Flyt tokens fra din private saldo tilbage til din offentlige saldo. Det frigivne beløb er synligt on-chain.",
+    max: "MAX",
+    cancel: "Annuller",
+    success: (action, amount) => `${action}: ${amount}`,
+    failure: (action) => `${action} mislykkedes`,
+    unshieldPending:
+      "Frigivelse sendt. Dine tokens frigives stadig; din saldo opdateres snart.",
+    exceedsPublicBalance: "Beløbet overstiger din offentlige saldo",
+    exceedsPrivateBalance: "Beløbet overstiger din private saldo",
+    poweredBy: "Bubble af Soda Labs",
+    includesPrivate: (amount) => `inkl. ${amount} privat`,
+    privateBalanceUnavailable: "Privat saldo utilgængelig",
+    privateBalanceUnreadable:
+      "Din private saldo kunne ikke læses lige nu, så beløbet kan ikke kontrolleres mod den.",
+    shieldUnshield: "Beskyt / Frigiv",
+    pendingClaims: (count) =>
+      count === 1
+        ? "1 frigivelse venter på at blive hentet"
+        : `${count} frigivelser venter på at blive hentet`,
+    claim: "Hent",
+    claimSuccess: (symbol) => `Dine ${symbol} er hentet`,
+    claimNotReady:
+      "Kan ikke hentes endnu. Den frigives muligvis stadig; prøv igen om lidt.",
+    claimSettled:
+      "Der er intet tilbage at hente: denne frigivelse er allerede afsluttet. Den er fjernet fra listen.",
+    claimRemove: "Fjern fra listen",
+    claimRemoveTitle: "Fjern denne frigivelse fra listen?",
+    claimRemoveWarning:
+      "GoodWallet viser ikke længere en Hent-knap for denne frigivelse. Tokens, der ikke er hentet, går ikke tabt: de kan stadig hentes on-chain, men ikke fra GoodWallet.",
+    claimRemoveConfirm: "Fjern",
+    unshieldParked:
+      "Din frigivelse venter på at blive hentet. Hent den fra Beskyt / Frigiv-panelet.",
+    manage: "Administrer privat saldo",
+    manageUnavailable:
+      "Din wallet er ikke klar endnu. Log ind igen for at administrere din private saldo.",
+    manageTokenLabel: "Token der skal administreres",
+    manageHintLocked: "Lås op for at se dine private tokens",
+    manageHintUnlocked: "Beskyt eller frigiv dine tokens",
+    activityShielded: "Beskyttet",
+    activityUnshielded: "Frigivet",
+    activitySentPrivately: "Sendt",
+    privateBadge: "Privat",
+    privateBadgeTitle: "Privat: beløbet er krypteret on-chain",
+    shieldBadgeTitle:
+      "Flytter midler til eller fra din private saldo; dette beløb er offentligt on-chain",
+    amountHidden: "Beløb skjult",
+    txErrors: {
+      insufficientGas: (nativeSymbol) =>
+        `Ikke nok ${nativeSymbol} til netværksgebyret. Tilføj lidt ${nativeSymbol} og prøv igen.`,
+      rejected: "Transaktionen blev annulleret.",
+      network: "Netværket svarer ikke. Tjek din forbindelse og prøv igen.",
+      pendingTx:
+        "En anden transaktion behandles stadig. Vent et øjeblik og prøv igen.",
+      reverted: "Netværket afviste transaktionen. Intet blev flyttet.",
+      confirmationTimeout:
+        "Din transaktion er sendt, men bekræftelsen tager længere tid end normalt. Tjek explorer, før du prøver igen.",
+      unknown: "Noget gik galt. Prøv igen.",
+    },
+    steps: {
+      prepareKey: "Forbereder en engangsnøgle",
+      signOnboarding: "Signerer oplåsningsbeskeden",
+      requestKey: "Henter din private nøgle",
+      confirmApproval: "Venter på at godkendelsen bekræftes",
+      confirmShield: "Venter på at beskyttelsen bekræftes",
+      encryptAmount: "Krypterer beløbet",
+      sendTransfer: "Sender den private overførsel",
+      confirmUnshield: "Venter på at frigivelsesanmodningen bekræftes",
+      confirmClaim: "Venter på at hentningen bekræftes",
+      approve: (symbol) => `Godkender ${symbol}`,
+      shield: (symbol) => `Beskytter ${symbol}`,
+      unshield: (symbol) => `Frigiver ${symbol}`,
+      awaitRelease: (symbol) => `Frigiver dine ${symbol}`,
+      claim: (symbol) => `Henter dine ${symbol}`,
+    },
+  },
   send: {
     amount: "Beløb",
     availableFunds: "tilgængelig til at blive sendt",

@@ -1,18 +1,19 @@
 "use client"
 
-import { useMemo } from "react"
 import Image from "next/image"
 import { Slide1, Text } from "ui"
 
-import { getChainName } from "@/chain/chains"
+import { BubblePrivateBadge } from "@/components/Bubble/BubblePrivateBadge"
 import { LoadingSpinner } from "@/components/Snippet/LoadingSpinner"
-import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { findBubbleToken } from "@/lib/soda/config"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSelectedCurrency } from "@/stores/currencyStore"
 import type { TokenIdentifier } from "@/tokens/types"
 import { useTranslation } from "@/translations"
 
 import { TokenItemView } from "./TokenItem"
 import { TokenItemViewAlt } from "./TokenItemAlt"
+import { type PortfolioToken, usePortfolioTokens } from "./usePortfolioTokens"
 
 export type TokenListProps = {
   selectedChainId?: number
@@ -22,6 +23,14 @@ export type TokenListProps = {
   useAlt?: boolean
 }
 
+/** "incl. X private" / "Unlock private" under a Bubble token's row; nothing for other tokens. */
+const PrivateBalanceExtra = ({ token }: { token: PortfolioToken }) => {
+  const bubbleToken = findBubbleToken(token.chainId, token.address)
+  return bubbleToken ? (
+    <BubblePrivateBadge token={bubbleToken} symbol={token.symbol} />
+  ) : null
+}
+
 export const TokenList = ({
   selectedChainId,
   selectedTokenIdentifier,
@@ -29,34 +38,12 @@ export const TokenList = ({
   hasDivider,
   useAlt = false,
 }: TokenListProps) => {
-  const { balances, tokens, isLoading } = useTokenBalances()
+  const { tokenList, isLoading } = usePortfolioTokens({
+    selectedChainId,
+    useAlt,
+  })
   const selectedCurrency = useSelectedCurrency()
   const { translations } = useTranslation()
-
-  const tokenList = useMemo(
-    () =>
-      tokens &&
-      balances &&
-      balances.byUsdValue.flatMap((balance) => {
-        const token = tokens.getBy(balance)
-        const { chainId } = balance
-
-        if (selectedChainId && chainId !== selectedChainId) {
-          return []
-        }
-
-        return token === undefined
-          ? []
-          : [
-              {
-                ...token,
-                ...balance,
-                chainName: getChainName(chainId),
-              },
-            ]
-      }),
-    [tokens, balances, selectedChainId],
-  )
 
   return (
     <div
@@ -79,6 +66,11 @@ export const TokenList = ({
               selectedCurrency={selectedCurrency}
               isSelected={selectedTokenIdentifier?.isEqual(token)}
               onClick={() => onTokenIdentifierChange?.(token)}
+              extra={
+                BUBBLE_PRIVACY_ENABLED ? (
+                  <PrivateBalanceExtra token={token} />
+                ) : undefined
+              }
             />
           ),
         )
