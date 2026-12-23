@@ -34,6 +34,7 @@ import styles from "./Bubble.module.css"
 import { BubblePendingClaims } from "./BubblePendingClaims"
 import { BubbleUnlockError } from "./BubbleUnlockButton"
 import { describeBubbleStep } from "./bubbleSteps"
+import { keepsUnshieldAmount } from "./bubbleUiState"
 import { useBubbleUnlock } from "./useBubbleUnlock"
 
 export type ShieldMode = "shield" | "unshield"
@@ -274,7 +275,6 @@ export const BubbleShieldDrawer = ({
                 )
               : formatted
           finish(t.success(t.unshield, paid), "success")
-          setAmount("")
           onClose()
           break
         }
@@ -283,7 +283,6 @@ export const BubbleShieldDrawer = ({
           break
         case "timeout":
           finish(t.unshieldPending, "pending")
-          setAmount("")
           break
         case "failed":
           finish(
@@ -292,6 +291,7 @@ export const BubbleShieldDrawer = ({
           )
           break
       }
+      if (!keepsUnshieldAmount(result.status)) setAmount("")
     })
   }
 
@@ -344,7 +344,8 @@ export const BubbleShieldDrawer = ({
 
   return (
     <Drawer open={open} onClose={onClose} dismissible={!busy}>
-      <Box vertical gap="default">
+      {/* The panel is capped at 80dvh: scroll, so pending claims and confirmations stay reachable on short screens. */}
+      <Box vertical gap="default" scroll>
         <Text style="20-600" align="center">
           {title}
         </Text>

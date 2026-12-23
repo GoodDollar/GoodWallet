@@ -210,6 +210,8 @@ const en: TypedTranslations = {
     activitySentPrivately: "Sent",
     privateBadge: "Private",
     privateBadgeTitle: "Private: the amount is encrypted on-chain",
+    shieldBadgeTitle:
+      "Moves funds into or out of your private balance; this amount is public on-chain",
     amountHidden: "Amount hidden",
     txErrors: {
       insufficientGas: (nativeSymbol) =>

@@ -1567,20 +1567,30 @@ describe("broadcast recovery (never sign a live transaction again)", () => {
     expect(hash).not.toBe(keccak256(signedBytes(1)))
   })
 
-  it("a rejected transaction the node does not know is rethrown, not retried", async () => {
+  // Not finding the transaction right after a failed broadcast does not prove the node rejected it.
+  const outcomeUnknown = (cause: Error) => ({
+    name: "BroadcastOutcomeUnknownError",
+    hash: keccak256(signedBytes(1)),
+    cause,
+    message: cause.message,
+  })
+
+  it("a rejected transaction the node does not know is rethrown with its signed hash, not retried", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] })
     readyToShield()
     const error = new Error("insufficient funds for gas * price + value")
     failAfterSigning(error, { live: false })
     // Every backoff probe (`BROADCAST_PROBE_DELAYS_MS`) finds nothing.
     mocks.publicClient.getTransaction.mockRejectedValue(notFound())
-    const result = expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    const result = expect(
+      makeClient().shield(TOKEN, 40n),
+    ).rejects.toMatchObject(outcomeUnknown(error))
     await vi.advanceTimersByTimeAsync(5_000)
     await result
     expect(mocks.sendTx).toHaveBeenCalledTimes(1)
   })
 
-  it("a failed lookup counts as not known: the original error is rethrown", async () => {
+  it("a failed lookup recovers nothing: the error is rethrown with the signed hash", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] })
     readyToShield()
     const error = new Error("insufficient funds for gas * price + value")
@@ -1588,7 +1598,9 @@ describe("broadcast recovery (never sign a live transaction again)", () => {
     mocks.publicClient.getTransaction.mockRejectedValue(
       new Error("HTTP request failed"),
     )
-    const result = expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    const result = expect(
+      makeClient().shield(TOKEN, 40n),
+    ).rejects.toMatchObject(outcomeUnknown(error))
     await vi.advanceTimersByTimeAsync(5_000)
     await result
     expect(mocks.sendTx).toHaveBeenCalledTimes(1)

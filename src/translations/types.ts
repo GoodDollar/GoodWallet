@@ -391,8 +391,10 @@ export type BubbleTranslations = {
   activitySentPrivately: string
   /** Activity badge on private entries. */
   privateBadge: string
-  /** Tooltip of the Activity "Private" badge. */
+  /** Tooltip of the Activity "Private" badge on a private transfer. */
   privateBadgeTitle: string
+  /** Tooltip of the Activity "Private" badge on a shield / unshield, whose amount is public. */
+  shieldBadgeTitle: string
   /** Activity amount of a private entry whose amount is not kept on this device. */
   amountHidden: string
   txErrors: BubbleTxErrorTranslations
