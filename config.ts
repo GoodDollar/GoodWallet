@@ -211,10 +211,7 @@ export const newsStreamConfig: NewsStreamConfig = {
   tag: process.env.NEXT_PUBLIC_GOODDOLLAR_FEED_TAG,
 }
 
-const primayInviteChainId: INVITEABLE_CHAIN_ID =
-  (Number(
-    process.env.NEXT_PUBLIC_PRIMARY_INVITE_CHAIN_ID,
-  ) as INVITEABLE_CHAIN_ID) || CELO_CHAIN_ID
+const primayInviteChainId: INVITEABLE_CHAIN_ID = CELO_CHAIN_ID
 
 export const config = Object.freeze({
   vercelConfig,
