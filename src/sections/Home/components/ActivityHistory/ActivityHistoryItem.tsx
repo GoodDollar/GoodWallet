@@ -26,8 +26,10 @@ export type ActivityHistoryItem = {
   priceToken?: string
   incoming: boolean
   showChainName: boolean
-  /** A Bubble private transfer or shield operation: the amount is encrypted on-chain. */
+  /** A Bubble private transfer or shield operation. */
   isPrivate?: boolean
+  /** A private entry whose amount is public on-chain (shield / unshield); a private transfer's is encrypted. */
+  isShieldOperation?: boolean
 }
 
 type ActivityHistoryItemProps = {
@@ -56,14 +58,20 @@ function formatTokenValueStr(
 }
 
 /** Activity label of a private entry, with a translated "Private" badge. */
-const PrivateLabel = ({ label }: { label: string }) => {
+const PrivateLabel = ({
+  label,
+  isShieldOperation,
+}: {
+  label: string
+  isShieldOperation: boolean
+}) => {
   const t = useTranslation().translations.bubble
   return (
     <div className="flex items-center gap-1">
       <h6 className="text-[#999]">{truncateString(label, 10)}</h6>
       <span
         className="inline-flex items-center gap-0.5 rounded-full px-1.5 text-[10px] leading-4 font-semibold text-[var(--brand-primary)] border border-[var(--brand-primary)]"
-        title={t.privateBadgeTitle}
+        title={isShieldOperation ? t.shieldBadgeTitle : t.privateBadgeTitle}
       >
         <Icon name="BsLockFill" />
         {t.privateBadge}
@@ -93,6 +101,7 @@ export const ActivityHistoryItem = ({
     incoming,
     tokenAddress,
     isPrivate,
+    isShieldOperation = false,
   } = historyItem
   const showPrivate = BUBBLE_PRIVACY_ENABLED && !!isPrivate
 
@@ -109,7 +118,7 @@ export const ActivityHistoryItem = ({
         <div className="flex flex-col">
           <span className="text-base font-semibold">{name}</span>
           {showPrivate ? (
-            <PrivateLabel label={label} />
+            <PrivateLabel label={label} isShieldOperation={isShieldOperation} />
           ) : (
             <h6 className="text-[#999]">{truncateString(label, 10)}</h6>
           )}

@@ -211,6 +211,8 @@ const da: TypedTranslations = {
     activitySentPrivately: "Sendt",
     privateBadge: "Privat",
     privateBadgeTitle: "Privat: beløbet er krypteret on-chain",
+    shieldBadgeTitle:
+      "Flytter midler til eller fra din private saldo; dette beløb er offentligt on-chain",
     amountHidden: "Beløb skjult",
     txErrors: {
       insufficientGas: (nativeSymbol) =>

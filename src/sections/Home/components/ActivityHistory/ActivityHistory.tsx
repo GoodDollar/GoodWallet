@@ -17,6 +17,7 @@ import { useTokenBalances } from "@/hooks/useTokenBalances"
 import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSessionContext } from "@/login"
 import {
+  isShieldOperation,
   PRIVATE_SENT_METHOD,
   SHIELDED_METHOD,
   UNSHIELDED_METHOD,
@@ -137,6 +138,7 @@ export const ActivityHistory = () => {
             incoming: tx.txDirection === TxDirection.INCOMING,
             showChainName: selectedChainId === null,
             isPrivate: BUBBLE_PRIVACY_ENABLED && !!tx.isPrivate,
+            isShieldOperation: isShieldOperation(tx.method),
           }
         })
     },
