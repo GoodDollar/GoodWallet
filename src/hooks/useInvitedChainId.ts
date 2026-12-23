@@ -2,12 +2,15 @@
 
 import { useSnapshot } from "valtio"
 
-import { CELO_CHAIN_ID } from "@/chain/chain-ids"
+import { CELO_CHAIN_ID, XDC_CHAIN_ID } from "@/chain/chain-ids"
 import { config } from "@/config"
 import type { INVITEABLE_CHAIN_ID } from "@/gooddollar/stores/inviteCodeStore"
 import { inviteCodeStore } from "@/gooddollar/stores/inviteCodeStore"
 
-const INVITEABLE_CHAIN_IDS: INVITEABLE_CHAIN_ID[] = [CELO_CHAIN_ID]
+const INVITEABLE_CHAIN_IDS: INVITEABLE_CHAIN_ID[] = [
+  CELO_CHAIN_ID,
+  XDC_CHAIN_ID,
+]
 
 function parseInviteableChainId(
   value: string | null,
