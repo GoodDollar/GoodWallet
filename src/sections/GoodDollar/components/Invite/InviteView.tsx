@@ -73,6 +73,14 @@ export default function InviteView() {
     ),
   }
 
+  const otherChainData = invitedChainId === CELO_CHAIN_ID ? xdcData : celoData
+  const otherChainInviteeBounty =
+    otherChainData.isLoading ||
+    otherChainData.isError ||
+    !otherChainData.user.bountyPaid
+      ? BigInt(0)
+      : otherChainData.user.bountyAtJoin / BigInt(2)
+
   const inviterBounty =
     invite.isLoading || invite.isError ? BigInt(0) : invite.bountyLevel.bounty
 
@@ -143,7 +151,10 @@ export default function InviteView() {
         whitelistedOnChain={identity.whitelistedOnChainOrDefault}
         getAddressForInviteCode={getAddressForInviteCode}
       />
-      <TotalEarnedBox user={userInfo} />
+      <TotalEarnedBox
+        user={userInfo}
+        otherChainInviteeBounty={otherChainInviteeBounty}
+      />
       {userInfo.totalEarned > 0 && (
         <InviteesListBox
           invitees={userInfo.totalInvitees}
