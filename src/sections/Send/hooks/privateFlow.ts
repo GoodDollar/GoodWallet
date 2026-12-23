@@ -100,18 +100,23 @@ export const openPrivateReview = () => {
   privateFlow.error = undefined
 }
 
+/** A transaction of the flow was broadcast (or signed, with its broadcast in doubt) and is not known to be final. */
+const hasOpenTransaction = () =>
+  !!privateFlow.hashes.confidentialTransfer ||
+  !!privateFlow.unconfirmedTransferHash ||
+  (["approve", "wrap"] as const).some(
+    (kind) => privateFlow.hashes[kind] && privateFlow.statuses[kind] !== "done",
+  )
+
 /**
- * Back to the Send form; ignored while a step is running. The form keeps its values, unless a transfer was broadcast
- * (or signed, with its broadcast in doubt) and its outcome is still unknown (e.g. its confirmation timed out): it may
- * yet go through, so the same send must not be one Confirm away from being signed a second time.
+ * Back to the Send form; ignored while a step is running. The form keeps its values, unless a transfer, approval or
+ * shield was broadcast (or signed, with its broadcast in doubt) and its outcome is still unknown (e.g. its
+ * confirmation timed out): it may yet go through, and Back drops the hashes Retry would settle first, so the same
+ * send must not be one Confirm away from being signed (or its deficit shielded) a second time.
  */
 export const resetPrivateFlow = () => {
   if (privateFlow.isRunning) return
-  if (
-    privateFlow.stage === "progress" &&
-    (privateFlow.hashes.confidentialTransfer ||
-      privateFlow.unconfirmedTransferHash)
-  ) {
+  if (privateFlow.stage === "progress" && hasOpenTransaction()) {
     resetFormData()
   }
   Object.assign(privateFlow, initialState())

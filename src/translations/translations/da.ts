@@ -388,6 +388,9 @@ const da: TypedTranslations = {
       statusFailed: "Fejlede",
       failedTitle: "Den private afsendelse gik ikke igennem",
       stillConfirmingTitle: "Bekræftes stadig",
+      maybeSentTitle: "Overførslen kan være blevet sendt",
+      maybeSentNote:
+        "Prøv igen tjekker, om den gik igennem, før der sendes noget igen. Send den ikke selv igen, før du har tjekket.",
       nothingSentError:
         "Intet blev sendt: din private saldo dækkede ikke beløbet. Prøv igen for at sende det.",
       replacedError:

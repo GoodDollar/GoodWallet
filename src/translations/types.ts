@@ -532,6 +532,10 @@ export type PrivateSendTranslations = PrivateSendStepCopy & {
   failedTitle: string
   /** The transfer was broadcast but did not confirm in time: it may still go through. */
   stillConfirmingTitle: string
+  /** The transfer was signed and its broadcast failed without a verdict: it may have been sent anyway. */
+  maybeSentTitle: string
+  /** Shown under the error of a transfer that may have been sent: what Retry does, and not to send it again by hand. */
+  maybeSentNote: string
   /** The transfer confirmed and moved zero: the private balance did not cover it. */
   nothingSentError: string
   /** Another transaction took the transfer's place before it confirmed, so it never ran. */

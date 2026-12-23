@@ -133,7 +133,8 @@ export const privateSendErrorMessage = (
  *
  * Retry never signs over a transaction whose fate is open. A transfer whose broadcast outcome is unknown is looked up
  * first and only sent again when the node does not know it; an approval or shield left unconfirmed by the failed run
- * is settled before the balances are read again, so the same deficit is not shielded twice.
+ * is settled before the balances are read again, so the same deficit is not shielded twice. Such a hash is looked up
+ * on every Retry until it is adopted, superseded by a newer transaction of the same step, or done.
  *
  * A run that outlives its session (logout or account switch, see `abandonPrivateFlow`) keeps no hold on the app: it
  * stops writing to `privateFlow`, the Activity list and analytics. It still corrects the entry it stored for its own
@@ -212,11 +213,13 @@ export const usePrivateSendRunner = () => {
         const unconfirmedHash = privateFlow.unconfirmedTransferHash
         if (!broadcastHash && unconfirmedHash) {
           // The last attempt signed a transfer whose broadcast outcome is unknown. Sign another one only when the
-          // node does not know it; a failed lookup rejects and keeps the hash for the next Retry.
+          // node does not know it; a failed lookup rejects and keeps the hash for the next Retry. "Not known" is not
+          // final on a load-balanced RPC, so the hash is kept until it is adopted here or a newer transfer replaces
+          // it: a Retry that fails before that looks it up again.
           const known = await client.isTransactionKnown(unconfirmedHash)
           if (!isLive()) return
-          privateFlow.unconfirmedTransferHash = undefined
           if (known) {
+            privateFlow.unconfirmedTransferHash = undefined
             broadcastHash = unconfirmedHash
             privateFlow.hashes.confidentialTransfer = unconfirmedHash
             addPropagatingTx(activityRow(unconfirmedHash))
@@ -229,11 +232,9 @@ export const usePrivateSendRunner = () => {
           for (const kind of unsettledKinds) {
             const hash = privateFlow.hashes[kind]
             if (!hash) continue
-            if (!(await client.isTransactionKnown(hash))) {
-              // Never reached the node, or dropped: the client sends this step again if it is still needed.
-              if (isLive()) delete privateFlow.hashes[kind]
-              continue
-            }
+            // Never reached the node, or dropped: the client sends this step again if it is still needed. The hash
+            // is kept until then ("not known" is not final), so a Retry that fails first looks it up again.
+            if (!(await client.isTransactionKnown(hash))) continue
             onPhase({ kind, status: "confirming", hash })
             try {
               const { receipt, fee } = await client.confirmTransaction(hash)
@@ -293,6 +294,8 @@ export const usePrivateSendRunner = () => {
           confirmation = sent.trxMinedPromise
           if (isLive()) {
             broadcastHash = sent.hash
+            // A newer transfer is live: the one left in doubt is superseded.
+            privateFlow.unconfirmedTransferHash = undefined
             // Retry must find the hash even if the client reported no phase for it: it decides whether Retry waits
             // for this transfer or signs a new one.
             privateFlow.hashes.confidentialTransfer = sent.hash
@@ -361,7 +364,10 @@ export const usePrivateSendRunner = () => {
           // Keep the hash that was mined (a repriced copy has another one) for Retry and the explorer link.
           privateFlow.hashes.confidentialTransfer = error.hash
         }
-        const failedHash = privateFlow.hashes.confidentialTransfer
+        // A transfer that may have been sent gets its link too: the explorer is where the user can check it.
+        const failedHash =
+          privateFlow.hashes.confidentialTransfer ??
+          privateFlow.unconfirmedTransferHash
         privateFlow.explorerUrl =
           failedHash && client ? client.explorerTxUrl(failedHash) : undefined
         privateFlow.confirmationPending =

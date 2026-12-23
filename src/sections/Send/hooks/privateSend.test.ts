@@ -904,6 +904,8 @@ describe("private send: Retry after a transfer whose broadcast outcome is unknow
     expect(privateFlow.hashes.confidentialTransfer).toBeUndefined()
     expect(privateFlow.statuses.confidentialTransfer).toBe("failed")
     expect(privateFlow.error).toBe(en.bubble.txErrors.network)
+    // The user can check the transfer that may have been sent.
+    expect(privateFlow.explorerUrl).toBe(`https://celoscan.io/tx/${TX_HASH}`)
     expect(mocks.addPropagatingTx).not.toHaveBeenCalled()
     mocks.sendConfidential.mockClear()
   }
@@ -941,6 +943,53 @@ describe("private send: Retry after a transfer whose broadcast outcome is unknow
     expect(privateFlow.unconfirmedTransferHash).toBeUndefined()
     expect(privateFlow.hashes.confidentialTransfer).toBe(OTHER_HASH)
     expect(privateFlow.stage).toBe("receipt")
+  })
+
+  it("keeps the hash after a 'not known' answer when the new send fails, and checks it again on the next Retry", async () => {
+    await signThenLoseBroadcast()
+    // A lagging node does not know the transfer; the send that follows fails without a verdict of its own.
+    mocks.isTransactionKnown.mockResolvedValue(false)
+    mocks.sendConfidential.mockRejectedValueOnce(new Error("nonce too low"))
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+    expect(privateFlow.unconfirmedTransferHash).toBe(TX_HASH)
+    expect(privateFlow.explorerUrl).toBe(`https://celoscan.io/tx/${TX_HASH}`)
+    mocks.sendConfidential.mockClear()
+
+    // Meanwhile the first transfer was mined.
+    mocks.isTransactionKnown.mockResolvedValue(true)
+    mocks.confirmConfidentialTransfer.mockResolvedValue(moved())
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).not.toHaveBeenCalled()
+    expect(mocks.confirmConfidentialTransfer).toHaveBeenCalledWith(
+      BUBBLE_TOKEN,
+      RECIPIENT,
+      TX_HASH,
+      expect.any(Function),
+    )
+    expect(privateFlow.unconfirmedTransferHash).toBeUndefined()
+    expect(privateFlow.hashes.confidentialTransfer).toBe(TX_HASH)
+    expect(privateFlow.stage).toBe("receipt")
+  })
+
+  it("a newer transfer whose outcome is unknown too takes the place of the first", async () => {
+    await signThenLoseBroadcast()
+    mocks.isTransactionKnown.mockResolvedValue(false)
+    sendFailsAfter(
+      [{ kind: "confidentialTransfer", status: "signing" }],
+      new BroadcastOutcomeUnknownError(
+        OTHER_HASH,
+        new Error("failed to fetch"),
+      ),
+    )
+
+    await usePrivateSendRunner()()
+
+    expect(privateFlow.unconfirmedTransferHash).toBe(OTHER_HASH)
   })
 
   it("signs nothing and keeps the hash when the lookup itself fails", async () => {
@@ -1070,7 +1119,85 @@ describe("private send: Retry with an approval or shield left unconfirmed", () =
 
     expect(mocks.confirmTransaction).not.toHaveBeenCalled()
     expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps a shield hash after a 'not known' answer when the new send fails, and settles it on the next Retry", async () => {
+    await shieldThenTimeOut()
+    mocks.isTransactionKnown.mockResolvedValue(false)
+    mocks.sendConfidential.mockRejectedValueOnce(new Error("failed to fetch"))
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+    expect(privateFlow.hashes.wrap).toBe(WRAP_HASH)
+    mocks.sendConfidential.mockClear()
+
+    // The shield was pending on another node all along and has since been mined.
+    mocks.isTransactionKnown.mockResolvedValue(true)
+    mocks.confirmTransaction.mockResolvedValue({
+      receipt: { transactionHash: WRAP_HASH },
+      fee: 7n,
+    })
+    sendSucceeds()
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.confirmTransaction).toHaveBeenCalledWith(WRAP_HASH)
+    expect(privateFlow.statuses.wrap).toBe("done")
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+  })
+
+  it("a shield the client signs again takes the place of the one the node did not know", async () => {
+    await shieldThenTimeOut()
+    mocks.isTransactionKnown.mockResolvedValue(false)
+    sendFailsAfter(
+      [
+        { kind: "wrap", status: "signing" },
+        { kind: "wrap", status: "confirming", hash: MINED_WRAP_HASH },
+      ],
+      confirmationTimeout(),
+    )
+
+    await usePrivateSendRunner()()
+
+    expect(privateFlow.hashes.wrap).toBe(MINED_WRAP_HASH)
+  })
+
+  it("Back clears the Send form while a shield is still pending: its hash is dropped with the flow", async () => {
+    await shieldThenTimeOut()
+
+    resetPrivateFlow()
+
+    expect(mocks.resetFormData).toHaveBeenCalledTimes(1)
     expect(privateFlow.hashes.wrap).toBeUndefined()
+  })
+
+  it("Back clears the Send form after a shield whose broadcast outcome is unknown", async () => {
+    sendFailsAfter(
+      [{ kind: "wrap", status: "signing" }],
+      new BroadcastOutcomeUnknownError(WRAP_HASH, new Error("failed to fetch")),
+    )
+    await usePrivateSendRunner()()
+
+    resetPrivateFlow()
+
+    expect(mocks.resetFormData).toHaveBeenCalledTimes(1)
+  })
+
+  it("Back keeps the Send form when every broadcast step is confirmed", async () => {
+    sendFailsAfter(
+      [
+        { kind: "wrap", status: "confirming", hash: WRAP_HASH },
+        { kind: "wrap", status: "done", hash: WRAP_HASH },
+        { kind: "confidentialTransfer", status: "signing" },
+      ],
+      new Error("user rejected the request"),
+    )
+    await usePrivateSendRunner()()
+
+    resetPrivateFlow()
+
+    expect(mocks.resetFormData).not.toHaveBeenCalled()
   })
 
   it("keeps the hash of a shield whose broadcast outcome is unknown, and settles it on Retry", async () => {
