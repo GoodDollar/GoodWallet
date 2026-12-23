@@ -387,6 +387,9 @@ const en: TypedTranslations = {
       statusFailed: "Failed",
       failedTitle: "Private send didn't go through",
       stillConfirmingTitle: "Still confirming",
+      maybeSentTitle: "This transfer may have been sent",
+      maybeSentNote:
+        "Retry checks whether it went through before sending anything again. Don't send it again yourself until you have checked.",
       nothingSentError:
         "Nothing was sent: your private balance did not cover this amount. Retry to send it again.",
       replacedError:

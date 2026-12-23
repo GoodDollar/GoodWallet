@@ -181,13 +181,20 @@ export const PrivateSendProgress = () => {
             </span>
             <span className={styles.stepText}>
               <Text style="14-600" color="--pv-red">
-                {flow.confirmationPending
-                  ? t.stillConfirmingTitle
-                  : t.failedTitle}
+                {flow.unconfirmedTransferHash
+                  ? t.maybeSentTitle
+                  : flow.confirmationPending
+                    ? t.stillConfirmingTitle
+                    : t.failedTitle}
               </Text>
               <Text style="12-400" color="text-soft">
                 {flow.error}
               </Text>
+              {flow.unconfirmedTransferHash && (
+                <Text style="12-400" color="text-soft">
+                  {t.maybeSentNote}
+                </Text>
+              )}
             </span>
           </div>
           <div className={styles.actions}>
