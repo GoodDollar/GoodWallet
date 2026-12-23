@@ -22,6 +22,7 @@ import {
   ZERO_ADDRESS,
 } from "@/ethers-utils"
 import { NormalizedAddressMap } from "@/hooks/useTokenBalances/NormalizedAddressMap"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import type { TokenInfo } from "@/tokens/types"
 
 type ChainId = number
@@ -131,6 +132,45 @@ const fuseFallbackTokens = new NormalizedAddressMap("EVM", [
 ])
 
 //See https://github.com/Ubeswap/default-token-list/blob/master/ubeswap.token-list.json
+/**
+ * Public Celo ERC-20s that Soda Labs Bubble wraps as confidential tokens (see src/lib/soda/config.ts). Listed only
+ * while Bubble privacy is enabled.
+ */
+const celoBubbleUnderlyingTokens: [Address, Token][] = [
+  [
+    "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    {
+      symbol: "USDC",
+      name: "USDC",
+      decimals: 6,
+    },
+  ],
+  [
+    "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+    {
+      symbol: "USD₮",
+      name: "Tether USD",
+      decimals: 6,
+    },
+  ],
+  [
+    "0xD221812de1BD094f35587EE8E174B07B6167D9Af",
+    {
+      symbol: "WETH",
+      name: "Wrapped Ether",
+      decimals: 18,
+    },
+  ],
+  [
+    "0x8aC2901Dd8A1F17a1A4768A6bA4C3751e3995B2D",
+    {
+      symbol: "WBTC",
+      name: "Wrapped BTC",
+      decimals: 8,
+    },
+  ],
+]
+
 const celoFallbackTokens = new NormalizedAddressMap("EVM", [
   [
     ZERO_ADDRESS,
@@ -190,6 +230,7 @@ const celoFallbackTokens = new NormalizedAddressMap("EVM", [
         "https://raw.githubusercontent.com/ubeswap/default-token-list/master/assets/asset_PLASTIK.png",
     },
   ],
+  ...(BUBBLE_PRIVACY_ENABLED ? celoBubbleUnderlyingTokens : []),
 ])
 
 const xdcFallbackTokens = new NormalizedAddressMap("EVM", [

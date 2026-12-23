@@ -1,4 +1,5 @@
 import type { ISigner } from "@/login"
+import type { PrivateSendStepCopy } from "@/sections/Send/utils/privateSendUx"
 
 export type LoginTranslations = {
   signinText: string
@@ -291,6 +292,269 @@ export type FundTranslations = {
   continueButtonText: string
 }
 
+export type BubbleTxErrorTranslations = {
+  insufficientGas: (nativeSymbol: string) => string
+  rejected: string
+  network: string
+  pendingTx: string
+  reverted: string
+  /** The transaction was broadcast but not confirmed in time. */
+  confirmationTimeout: string
+  unknown: string
+}
+
+/** Progress text per Bubble client step (`BubbleStep` in src/lib/soda/client.ts). */
+export type BubbleStepTranslations = {
+  prepareKey: string
+  signOnboarding: string
+  requestKey: string
+  confirmApproval: string
+  confirmShield: string
+  encryptAmount: string
+  sendTransfer: string
+  confirmUnshield: string
+  confirmClaim: string
+  approve: (symbol: string) => string
+  shield: (symbol: string) => string
+  unshield: (symbol: string) => string
+  awaitRelease: (symbol: string) => string
+  claim: (symbol: string) => string
+}
+
+/** Private balances (Bubble by Soda Labs), shown only while `NEXT_PUBLIC_BUBBLE_PRIVACY_ENABLED` is on. */
+export type BubbleTranslations = {
+  locked: string
+  unlock: string
+  unlockShort: string
+  unlockFailed: string
+  /** Label while unlocking (one signature + key setup) runs. */
+  unlocking: string
+  /** Why unlocking failed, one sentence per `UnlockErrorKind` (src/lib/soda/unlock.ts). */
+  unlockErrors: {
+    signerUnavailable: string
+    rejected: string
+    network: string
+    proxy: string
+    timeout: string
+    notOnboarded: string
+    unknown: string
+  }
+  shield: string
+  unshield: string
+  shieldTitle: (symbol: string) => string
+  unshieldTitle: (symbol: string) => string
+  shieldDescription: string
+  unshieldDescription: string
+  max: string
+  cancel: string
+  success: (action: string, amount: string) => string
+  failure: (action: string) => string
+  unshieldPending: string
+  /** Send form: a private send exceeds public + private balance (auto-shield covers the rest). */
+  insufficientBalance: string
+  exceedsPublicBalance: string
+  exceedsPrivateBalance: string
+  poweredBy: string
+  /** Under a token's total balance: how much of it is private (e.g. "incl. 50 G$ private"). */
+  includesPrivate: (amount: string) => string
+  /** In place of the private amount when the account is unlocked but the balance could not be read right now. */
+  privateBalanceUnavailable: string
+  /** Unshield panel, same case: the entered amount cannot be checked against the private balance. */
+  privateBalanceUnreadable: string
+  shieldUnshield: string
+  pendingClaims: (count: number) => string
+  claim: string
+  claimSuccess: (symbol: string) => string
+  claimNotReady: string
+  /** After "Claim" found the unshield already paid out or claimed: the stale entry was removed from the list. */
+  claimSettled: string
+  /** Accessible label of the button that removes a saved claim from the list (asks for confirmation first). */
+  claimRemove: string
+  /** Confirmation shown before a saved claim is removed from the list. */
+  claimRemoveTitle: string
+  /** What removing does: GoodWallet stops offering "Claim" for it; the tokens stay claimable on-chain. */
+  claimRemoveWarning: string
+  claimRemoveConfirm: string
+  unshieldParked: string
+  /** "Manage private balance" entry point (opens the Shield / Unshield drawer). */
+  manage: string
+  /** Under "Manage private balance" while the wallet signer is not ready (button disabled). */
+  manageUnavailable: string
+  /** Accessible label of the token picker in the Shield / Unshield drawer. */
+  manageTokenLabel: string
+  /** Portfolio "Manage private balance" card, second line while the private balance is locked. */
+  manageHintLocked: string
+  /** Portfolio "Manage private balance" card, second line once unlocked. */
+  manageHintUnlocked: string
+  /** Activity tab label of a Shield operation (public -> private balance). */
+  activityShielded: string
+  /** Activity tab label of an Unshield operation (private -> public balance). */
+  activityUnshielded: string
+  /** Activity tab label of a private send. */
+  activitySentPrivately: string
+  /** Activity badge on private entries. */
+  privateBadge: string
+  /** Tooltip of the Activity "Private" badge on a private transfer. */
+  privateBadgeTitle: string
+  /** Tooltip of the Activity "Private" badge on a shield / unshield, whose amount is public. */
+  shieldBadgeTitle: string
+  /** Activity amount of a private entry whose amount is not kept on this device. */
+  amountHidden: string
+  txErrors: BubbleTxErrorTranslations
+  steps: BubbleStepTranslations
+  privateSend: PrivateSendTranslations
+  share: BubbleShareTranslations
+}
+
+/** Direct on-chain sharing of one private transfer (GCACL permit) and verifying a shared one. */
+export type BubbleShareTranslations = {
+  /** Activity top bar button that opens the share drawer. */
+  openShare: string
+  title: string
+  tabsLabel: string
+  tabShare: string
+  tabVerify: string
+  recentLabel: string
+  txHashLabel: string
+  viewerLabel: string
+  shareExplanation: string
+  grant: string
+  grantedTitle: string
+  alreadyPermittedTitle: string
+  grantedDescription: string
+  alreadyPermittedDescription: string
+  viewer: string
+  transaction: string
+  copyLink: string
+  copied: string
+  viewPermitTx: string
+  shareAnother: string
+  sharedByYou: string
+  copyLinkShort: string
+  verifyTxHashLabel: string
+  verify: string
+  verifyExplanation: string
+  permittedLockedTitle: string
+  permittedLockedDescription: string
+  unlockToDecrypt: string
+  verifiedBadge: string
+  amount: string
+  from: string
+  to: string
+  network: string
+  timestamp: string
+  viewOnExplorer: string
+  notPermittedTitle: string
+  notPermittedDescription: string
+  yourWallet: string
+  copyMyAddress: string
+  /** Private Send receipt action. */
+  shareProof: string
+  /** Activity detail drawer action on a private transfer. */
+  sharePrivateTx: string
+  signInRequired: string
+  grantFailed: string
+  verifyFailed: string
+  errors: {
+    invalidHash: string
+    invalidViewer: string
+    selfViewer: string
+    txNotFound: string
+    notConfidentialTransfer: string
+    notAllowedToShare: string
+  }
+}
+
+/** Private Send flow: Send form cues, Review, live progress and Receipt. */
+export type PrivateSendTranslations = PrivateSendStepCopy & {
+  // Step 1: Send form
+  publicLabel: string
+  privateLabel: string
+  unlock: string
+  readyOneStep: string
+  shortTwoSteps: string
+  insufficient: string
+  lockedCue: string
+  toggleTitle: string
+  on: string
+  off: string
+  toggleSubtitle: string
+  infoButtonLabel: string
+  infoToday: string
+  infoFuture: string
+  lowGasTitle: (nativeSymbol: string) => string
+  lowGasSubtitle: (fee: string, nativeSymbol: string) => string
+  topUp: string
+  /** "Add CELO on the Celo network" */
+  topUpTitle: (nativeSymbol: string, networkName: string) => string
+  topUpExplanation: (
+    nativeSymbol: string,
+    networkName: string,
+    fee: string,
+  ) => string
+  topUpAddressNote: (networkName: string) => string
+  topUpAddressLabel: (networkName: string) => string
+  topUpScan: (nativeSymbol: string, networkName: string) => string
+  copyAddress: string
+  // Step 2: Review
+  reviewTitle: string
+  privacyOn: string
+  detailsHidden: string
+  /** Auto-shield disclosure: the shielded part of the amount is public. */
+  shieldVisibleNote: (amount: string) => string
+  stepsBadge: (count: number) => string
+  oneStepNote: string
+  approvalNote: (symbol: string) => string
+  from: string
+  network: string
+  networkFee: string
+  confirm: string
+  back: string
+  // Step 3: Progress
+  progressTitle: string
+  stepOf: (current: number, total: number) => string
+  action: string
+  amount: string
+  to: string
+  yourPrivateBalance: string
+  fundsStay: string
+  statusPreparing: string
+  statusSigning: string
+  statusConfirming: string
+  /** The transfer is confirmed; its encrypted amount is being read back. */
+  statusVerifying: string
+  statusDone: string
+  statusUpNext: string
+  /** Short right-side badge of the running step. */
+  statusInProgress: string
+  /** Short right-side badge of a failed step. */
+  statusFailed: string
+  failedTitle: string
+  /** The transfer was broadcast but did not confirm in time: it may still go through. */
+  stillConfirmingTitle: string
+  /** The transfer was signed and its broadcast failed without a verdict: it may have been sent anyway. */
+  maybeSentTitle: string
+  /** Shown under the error of a transfer that may have been sent: what Retry does, and not to send it again by hand. */
+  maybeSentNote: string
+  /** The transfer confirmed and moved zero: the private balance did not cover it. */
+  nothingSentError: string
+  /** Another transaction took the transfer's place before it confirmed, so it never ran. */
+  replacedError: string
+  /** The confirmed transaction could not be recognised as this transfer. */
+  mismatchError: string
+  retry: string
+  // Step 4: Receipt
+  sentPrivately: string
+  /** Receipt title when the transfer confirmed but its amount could not be read back. */
+  sentUnverified: string
+  unverifiedNote: string
+  whatHappened: string
+  /** Receipt row: what the confirmed transactions actually paid. */
+  networkFeePaid: string
+  done: string
+  viewOnExplorer: string
+}
+
 export type TypedTranslations = {
   fund: FundTranslations
   privacy: PrivacyTranslations
@@ -308,4 +572,5 @@ export type TypedTranslations = {
   qrReader: QrReaderTranslations
   walletConnect: WalletConnectTranslations
   onboarding: OnboardingTranslations
+  bubble: BubbleTranslations
 }

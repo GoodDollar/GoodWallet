@@ -19,8 +19,10 @@ import {
   XRP_TESTNET_FAMILY,
 } from "@/chain/types"
 import { formatTokenAmount } from "@/components/Utils/tokenFormat"
+import { toFriendlyTxError } from "@/components/Utils/txErrors"
 import { useRouteTransition } from "@/hooks/useRouteTransition"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSelectedCurrency } from "@/stores/currencyStore"
 import { useTranslation } from "@/translations"
 
@@ -30,7 +32,9 @@ import {
   SendConfirmDialog,
 } from "../components/SendConfirmDialog/SendConfirmDialog"
 import { resetFormData, useFormSnapshot } from "../hooks/form"
-import { useSelectedTokens } from "../hooks/transaction"
+import { useNetworkFee } from "../hooks/networkFee"
+import { openPrivateReview } from "../hooks/privateSend"
+import { usePrivateSendState, useSelectedTokens } from "../hooks/transaction"
 import { BTCDialogDetails } from "./SendConfirmDialog/BTCDialogDetails"
 import { EVMDialogDetails } from "./SendConfirmDialog/EVMDialogDetails"
 import { SVMDialogDetails } from "./SendConfirmDialog/SVMDialogDetails"
@@ -54,6 +58,9 @@ export function SendReview() {
 
   const [isSending, setIsSending] = useState(false)
   const [isValid, setIsValid] = useState(false)
+
+  const { isPrivateActive } = usePrivateSendState()
+  const { isLow: isLowGas, nativeSymbol } = useNetworkFee()
 
   //TODO : Refactor later, this is a bit ugly but made like this to avoid changing EVM handling too much
   const submitTransaction = useRef<() => Promise<unknown>>(async () => {})
@@ -122,9 +129,17 @@ export function SendReview() {
         })
 
         const msg = `${sendTranslations.sendFailure} ${formattedAmount}`
+        // With Bubble privacy on, explain known failures (e.g. not enough gas) in plain words; raw RPC payloads
+        // only go to the console.
+        const friendly = BUBBLE_PRIVACY_ENABLED
+          ? toFriendlyTxError(error, translations.bubble.txErrors, nativeSymbol)
+          : undefined
         updateToast({
           id: toastId,
-          message: msg,
+          message:
+            !friendly || friendly.kind === "unknown"
+              ? msg
+              : `${msg}: ${friendly.message}`,
           status: "error",
           autoClose: false,
         })
@@ -152,8 +167,18 @@ export function SendReview() {
         variant="solid"
         text={sendTranslations.reviewTxBtnLabel}
         full
-        disabled={!isAddressValid || !isAmountValid || isSending}
-        onClick={handleConfirm}
+        disabled={
+          !isAddressValid ||
+          !isAmountValid ||
+          isSending ||
+          (BUBBLE_PRIVACY_ENABLED && isLowGas)
+        }
+        // Private sends get their own Review -> Progress -> Receipt flow instead of the confirm dialog.
+        onClick={
+          BUBBLE_PRIVACY_ENABLED && isPrivateActive
+            ? openPrivateReview
+            : handleConfirm
+        }
       />
 
       {chainProvider && (

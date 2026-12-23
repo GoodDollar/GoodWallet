@@ -1,10 +1,11 @@
 import type React from "react"
 import useSWRImmutable from "swr/immutable"
-import { Button } from "ui"
+import { Button, Icon } from "ui"
 
 import { formatUnits } from "ethers-utils"
 import { AVAILABLE_CHAINS, toExplorerUrl } from "@/chain/chains"
 import { getChainProvider } from "@/chain/provider/provider"
+import bubbleStyles from "@/components/Bubble/Bubble.module.css"
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
 import { truncateString } from "@/components/Utils/format"
 import {
@@ -12,7 +13,9 @@ import {
   formatTokenValue,
 } from "@/components/Utils/tokenFormat"
 import { config } from "@/config"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSelectedCurrency } from "@/stores/currencyStore"
+import { useTranslation } from "@/translations"
 
 import type { ActivityHistoryItem } from "./ActivityHistoryItem"
 import styles from "./ActivityHistorySliderItem.module.css"
@@ -41,7 +44,13 @@ export async function getTransactionGasPrice([txHash, chainId]: [
     : null
 }
 
-export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
+type SliderItemProps = ActivityHistoryItem & {
+  /** Shown on private transfers: opens the share drawer for this transaction. */
+  onShare?: () => void
+}
+
+export const SliderItem: React.FC<SliderItemProps> = (sliderItem) => {
+  const bubbleTranslations = useTranslation().translations.bubble
   const { data: ens } = useSWRImmutable(
     sliderItem.to && [sliderItem.to, "sliderItemEns"],
     ([addressLike]: string) =>
@@ -62,6 +71,10 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
     (fetchedGas && formatUnits(fetchedGas, sliderItem.nativeToken?.decimals))
 
   const chain = AVAILABLE_CHAINS.get(sliderItem.chainId)
+  // A private entry restored on this device after a reload keeps no amount (it is never stored): say so instead of
+  // formatting an empty value.
+  const isAmountHidden =
+    BUBBLE_PRIVACY_ENABLED && !!sliderItem.isPrivate && !sliderItem.amount
 
   return (
     <>
@@ -74,13 +87,19 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
       </SliderRow>
       <SliderRow label="Amount">
         <div className="flex gap-x-2 font-semibold" translate="no">
-          <TwoElementStacked
-            el1={formatTokenAmount(sliderItem.amount, sliderItem.symbol)}
-            el2={formatTokenValue(
-              Number(sliderItem.amount) * Number(sliderItem.priceToken),
-              selectedCurrency,
-            )}
-          />
+          {isAmountHidden ? (
+            <span className="text-[#999]">
+              {bubbleTranslations.amountHidden}
+            </span>
+          ) : (
+            <TwoElementStacked
+              el1={formatTokenAmount(sliderItem.amount, sliderItem.symbol)}
+              el2={formatTokenValue(
+                Number(sliderItem.amount) * Number(sliderItem.priceToken),
+                selectedCurrency,
+              )}
+            />
+          )}
           <div>
             <TokenLogo
               address={sliderItem.tokenAddress}
@@ -142,6 +161,16 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
           />
         </div>
       </SliderRow>
+      {BUBBLE_PRIVACY_ENABLED && sliderItem.onShare && (
+        <button
+          type="button"
+          className={bubbleStyles.secondaryAction}
+          onClick={sliderItem.onShare}
+        >
+          <Icon name="BsBoxArrowUp" />
+          {bubbleTranslations.share.sharePrivateTx}
+        </button>
+      )}
     </>
   )
 }
