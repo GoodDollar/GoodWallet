@@ -31,6 +31,10 @@ import { SOLANA_CHAIN_ID, SOLANA_DEVNET_CHAIN_ID } from "@/chain/chain-ids"
 import { SOLANA_DEVNET_FAMILY, SOLANA_FAMILY } from "@/chain/types"
 import { config } from "@/config"
 import { parseAmount } from "@/ethers-utils"
+import {
+  fetchSolanaTransactionsFromRpc,
+  resolveSolanaRpcUrl,
+} from "@/hooks/useLedger/solanaHistoryParser"
 import { NormalizedAddressMap } from "@/hooks/useTokenBalances/NormalizedAddressMap"
 
 import { confirmTransaction } from "./solanaUtils"
@@ -129,7 +133,22 @@ export const getSolanaProvider = (
       }
       return amountsForChain
     },
-    getTransactions: async (_, address) => {
+    getTransactions: async (chainId, address) => {
+      try {
+        const rpcUrl = resolveSolanaRpcUrl(getUrlOrMoniker(family))
+        const publicTxs = await fetchSolanaTransactionsFromRpc(
+          rpcUrl,
+          chainId,
+          address,
+          { concurrency: 5, strict: true },
+        )
+        if (publicTxs !== null) {
+          return publicTxs
+        }
+      } catch (error) {
+        console.warn("solana public history failed, falling back to API", error)
+      }
+
       try {
         const res = await fetch(
           `/api/chains/${family}/addresses/${address}/history`,

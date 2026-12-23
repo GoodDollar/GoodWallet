@@ -1,4 +1,4 @@
-import { withSentryConfig } from "@sentry/nextjs"
+import { withSentryConfig } from "@sentry/nextjs/config"
 
 // Bubble privacy (Soda Labs ERC-7984 confidential tokens). Off unless the flag is exactly "true" and a proxy URL is
 // configured; see .env.example. The proxy must be https in production (http only for local dev), otherwise onboarding
@@ -181,7 +181,9 @@ const nextConfigWithSentry = withSentryConfig(nextConfig, {
   // tunnelRoute: "/monitoring",
 
   // Hides source maps from generated client bundles
-  hideSourceMaps: true,
+  sourcemaps: {
+    delete: true,
+  },
 
   webpack: {
     // Enables automatic instrumentation of Vercel Cron Monitors. (Does not yet work with App Router route handlers.)

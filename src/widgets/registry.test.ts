@@ -300,7 +300,7 @@ describe("widget registry", () => {
       ["not a URL", "https://xdc.public-rpc.com"],
       ["https://RPC.XDCRPC.COM./", "https://xdc.public-rpc.com"],
       [" https://xdc.example.org/rpc ", "https://xdc.example.org/rpc"],
-    ])("uses a single allowed XDC endpoint for %s", async (value, expected) => {
+    ])("uses an allowed ordered XDC list and a single Reserve endpoint for %s", async (value, expected) => {
       vi.stubEnv("NEXT_PUBLIC_XDC_RPC_URL", value)
       vi.resetModules()
       try {
@@ -311,13 +311,54 @@ describe("widget registry", () => {
         const reserve = WIDGETS.find(
           (widget) => widget.widgetId === "goodwidget.goodreserve",
         )
-        expect(bridge?.elementProps?.rpcUrls).toEqual({ 50: [expected] })
+        expect(bridge?.elementProps?.rpcUrls).toEqual({
+          1: expect.any(Array),
+          50: [
+            ...new Set([
+              expected,
+              "https://xdc.public-rpc.com",
+              "https://rpc.xinfin.network",
+              "https://50.rpc.thirdweb.com",
+            ]),
+          ],
+          122: expect.any(Array),
+          42220: expect.any(Array),
+        })
         expect(reserve?.elementProps?.xdcRpcUrl).toBe(expected)
         expect(bridge?.providerPolicy.chainIds).toContain(50)
       } finally {
         vi.unstubAllEnvs()
       }
     })
+  })
+
+  it("passes configured Bridge fallbacks but leaves a private HTTP XDC RPC pinned", async () => {
+    vi.stubEnv("NEXT_PUBLIC_XDC_RPC_URL", "http://127.0.0.1:8545")
+    vi.stubEnv("NEXT_PUBLIC_FUSE_RPC_URL", "https://fuse.example.test")
+    vi.stubEnv(
+      "NEXT_PUBLIC_EVM_RPC_FALLBACKS",
+      JSON.stringify({
+        122: ["https://fallback.example.test"],
+        50: ["https://public.example.test"],
+      }),
+    )
+    vi.resetModules()
+    try {
+      const { WIDGETS } = await import("./registry")
+      const bridge = WIDGETS.find(
+        (widget) => widget.widgetId === "goodwidget.bridging",
+      )
+      const reserve = WIDGETS.find(
+        (widget) => widget.widgetId === "goodwidget.goodreserve",
+      )
+      expect(bridge?.elementProps?.rpcUrls).toMatchObject({
+        50: ["http://127.0.0.1:8545"],
+        122: ["https://fuse.example.test", "https://fallback.example.test"],
+      })
+      expect(reserve?.elementProps?.xdcRpcUrl).toBe("http://127.0.0.1:8545")
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   describe("GoodReserve widget", () => {

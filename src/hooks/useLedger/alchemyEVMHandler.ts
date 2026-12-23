@@ -90,7 +90,7 @@ const fetchScanAlchemyData = async (
         return new Date(timestamp).getTime() / 1000
       }
       if (transfer.blockNum) {
-        const viemClient = getViemClient(chainId)
+        const viemClient = await getViemClient(chainId)
         const block = await viemClient.getBlock({
           blockNumber: BigInt(transfer.blockNum),
         })
