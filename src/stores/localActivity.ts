@@ -19,6 +19,13 @@ export const SHIELDED_METHOD = "Shielded"
 export const UNSHIELDED_METHOD = "Unshielded"
 export const PRIVATE_SENT_METHOD = "PrivateSent"
 
+/**
+ * A shield or unshield. It is listed with the private entries, but its amount is public on-chain: only a private
+ * transfer's amount is encrypted.
+ */
+export const isShieldOperation = (method: string | undefined): boolean =>
+  method === SHIELDED_METHOD || method === UNSHIELDED_METHOD
+
 /** What a persisted entry stores instead of its amount. */
 export const REDACTED_AMOUNT = ""
 

@@ -13,6 +13,7 @@ import { useTranslation } from "@/translations"
 import styles from "./Bubble.module.css"
 import { BubbleShieldDrawer, type ShieldMode } from "./BubbleShieldDrawer"
 import { BubbleUnlockButton, BubbleUnlockError } from "./BubbleUnlockButton"
+import { privateBadgeState } from "./bubbleUiState"
 import { useBubbleUnlock } from "./useBubbleUnlock"
 
 type BubblePrivateBadgeProps = {
@@ -33,7 +34,7 @@ export const BubblePrivateBadge = (props: BubblePrivateBadgeProps) =>
 const PrivateBadge = ({ token, symbol }: BubblePrivateBadgeProps) => {
   const t = useTranslation().translations.bubble
   const displaySymbol = symbol ?? token.underlyingSymbol
-  const { client, balance, isOnboarded } = useSodaTokenBalance({
+  const { client, balance, isOnboarded, isLoading } = useSodaTokenBalance({
     chainId: token.chainId,
     address: token.underlying,
   })
@@ -68,9 +69,9 @@ const PrivateBadge = ({ token, symbol }: BubblePrivateBadgeProps) => {
               <Icon name="BsShieldLock" />
               {privateBalance == null
                 ? // Unknown is not zero: still loading, or the read failed (then say so instead of "…" forever).
-                  balance?.privateBalanceError !== undefined
-                  ? t.privateBalanceUnavailable
-                  : "…"
+                  privateBadgeState(privateBalance, isLoading) === "loading"
+                  ? "…"
+                  : t.privateBalanceUnavailable
                 : t.includesPrivate(
                     formatTokenAmount(
                       formatUnits(privateBalance, token.underlyingDecimals),

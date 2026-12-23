@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type Tx, TxDirection } from "@/hooks/useLedger/types"
 
 import {
+  isShieldOperation,
   LOCAL_ACTIVITY_LIMIT,
   loadLocalActivity,
   localActivityKey,
@@ -59,6 +60,16 @@ const createStorage = () => {
     } satisfies Storage,
   }
 }
+
+describe("isShieldOperation", () => {
+  it("is true only for shield and unshield, whose amounts are public", () => {
+    expect(isShieldOperation(SHIELDED_METHOD)).toBe(true)
+    expect(isShieldOperation(UNSHIELDED_METHOD)).toBe(true)
+    expect(isShieldOperation(PRIVATE_SENT_METHOD)).toBe(false)
+    expect(isShieldOperation("Transfer")).toBe(false)
+    expect(isShieldOperation(undefined)).toBe(false)
+  })
+})
 
 describe("localActivity", () => {
   it("keys per chain and lower-cased account", () => {
