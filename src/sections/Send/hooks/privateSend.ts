@@ -15,13 +15,18 @@ import type {
   PrivateSendStepKind,
 } from "@/lib/soda/client"
 import {
+  BroadcastOutcomeUnknownError,
   ConfidentialTransferMismatchError,
   NothingSentError,
   TransactionReplacedError,
 } from "@/lib/soda/errors"
 import { refreshSodaBalances } from "@/lib/soda/useSodaBalances"
 import { useSessionContext } from "@/login"
-import { PRIVATE_SENT_METHOD } from "@/stores/localActivity"
+import {
+  PRIVATE_SENT_METHOD,
+  removeLocalActivity,
+  saveLocalActivity,
+} from "@/stores/localActivity"
 import { activityHistoryStore } from "@/stores/transactionHistoryStore"
 import { useTranslation } from "@/translations"
 import type { BubbleTranslations } from "@/translations/types"
@@ -86,6 +91,17 @@ const isVoidTransfer = (error: unknown) =>
 const canSendAgain = (error: unknown) =>
   isVoidTransfer(error) && !(error instanceof ConfidentialTransferMismatchError)
 
+/** An approval or shield that is final and had no effect: it reverted, or another transaction took its nonce. */
+const isVoidStep = (error: unknown) =>
+  error instanceof TransactionReplacedError ||
+  classifyTxError(error) === "reverted"
+
+const SHIELD_STEP_KINDS = ["approve", "wrap"] as const
+const PRIVATE_SEND_STEP_KINDS = [
+  ...SHIELD_STEP_KINDS,
+  "confidentialTransfer",
+] as const
+
 /** Friendly copy for a failed private send: the typed transfer outcomes first, then the shared mapping. */
 export const privateSendErrorMessage = (
   error: unknown,
@@ -115,8 +131,13 @@ export const privateSendErrorMessage = (
  * transfer, and says so when its amount could not be read back. A transfer that was replaced, reverted or moved
  * nothing is an error, and the Activity row recorded for it at broadcast is removed.
  *
+ * Retry never signs over a transaction whose fate is open. A transfer whose broadcast outcome is unknown is looked up
+ * first and only sent again when the node does not know it; an approval or shield left unconfirmed by the failed run
+ * is settled before the balances are read again, so the same deficit is not shielded twice.
+ *
  * A run that outlives its session (logout or account switch, see `abandonPrivateFlow`) keeps no hold on the app: it
- * stops writing to `privateFlow`, the Activity list and analytics.
+ * stops writing to `privateFlow`, the Activity list and analytics. It still corrects the entry it stored for its own
+ * account at broadcast, which nothing else can reconcile.
  */
 export const usePrivateSendRunner = () => {
   const { signer } = useSessionContext()
@@ -144,6 +165,11 @@ export const usePrivateSendRunner = () => {
       privateFlow.error = undefined
       privateFlow.confirmationPending = false
       privateFlow.amountVerified = undefined
+      // Approvals / shields the failed run broadcast (or may have) without seeing them confirm.
+      const unsettledKinds = SHIELD_STEP_KINDS.filter(
+        (kind) =>
+          privateFlow.hashes[kind] && privateFlow.statuses[kind] !== "done",
+      )
       for (const [kind, status] of Object.entries(privateFlow.statuses)) {
         if (status !== "done") {
           privateFlow.statuses[kind as PrivateSendStepKind] = "upNext"
@@ -182,6 +208,53 @@ export const usePrivateSendRunner = () => {
           timestamp: Date.now() / 1000,
           isPrivate: true,
         })
+
+        const unconfirmedHash = privateFlow.unconfirmedTransferHash
+        if (!broadcastHash && unconfirmedHash) {
+          // The last attempt signed a transfer whose broadcast outcome is unknown. Sign another one only when the
+          // node does not know it; a failed lookup rejects and keeps the hash for the next Retry.
+          const known = await client.isTransactionKnown(unconfirmedHash)
+          if (!isLive()) return
+          privateFlow.unconfirmedTransferHash = undefined
+          if (known) {
+            broadcastHash = unconfirmedHash
+            privateFlow.hashes.confidentialTransfer = unconfirmedHash
+            addPropagatingTx(activityRow(unconfirmedHash))
+          }
+        }
+
+        if (!broadcastHash) {
+          // Settle what the failed run left pending before `sendConfidential` reads the balances again: a shield
+          // that mines after that read would be missed, and its deficit shielded a second time.
+          for (const kind of unsettledKinds) {
+            const hash = privateFlow.hashes[kind]
+            if (!hash) continue
+            if (!(await client.isTransactionKnown(hash))) {
+              // Never reached the node, or dropped: the client sends this step again if it is still needed.
+              if (isLive()) delete privateFlow.hashes[kind]
+              continue
+            }
+            onPhase({ kind, status: "confirming", hash })
+            try {
+              const { receipt, fee } = await client.confirmTransaction(hash)
+              onPhase({
+                kind,
+                status: "done",
+                hash: receipt.transactionHash,
+                fee,
+              })
+            } catch (error) {
+              // Still pending or unreadable: stop here, Retry checks it again.
+              if (!isVoidStep(error)) throw error
+              // Final and without effect: the client sends this step again if it is still needed.
+              if (isLive()) {
+                delete privateFlow.hashes[kind]
+                privateFlow.statuses[kind] = "upNext"
+              }
+            }
+          }
+          if (!isLive()) return
+        }
 
         let confirmation: Promise<ConfidentialTransferConfirmation>
         if (broadcastHash) {
@@ -228,7 +301,14 @@ export const usePrivateSendRunner = () => {
         }
 
         const confirmed = await confirmation
-        if (!isLive()) return
+        if (!isLive()) {
+          // A repriced copy was mined: the entry stored for the sender at broadcast follows it.
+          if (broadcastHash && confirmed.hash !== broadcastHash) {
+            removeLocalActivity(activityRow(broadcastHash))
+            saveLocalActivity(activityRow(confirmed.hash))
+          }
+          return
+        }
 
         // A repriced copy of the transfer was mined under another hash: move the Activity row to it.
         if (broadcastHash && confirmed.hash !== broadcastHash) {
@@ -250,9 +330,25 @@ export const usePrivateSendRunner = () => {
       } catch (error) {
         if (!isLive()) {
           console.warn("Private send ended after its session; ignored", error)
+          // The entry stored at broadcast would come back on the sender's next login as a private send that never
+          // happened. Storage only, keyed by the sending account: the session that replaced it is not touched.
+          if (isVoidTransfer(error) && broadcastHash && activityRow) {
+            removeLocalActivity(activityRow(broadcastHash))
+          }
           return
         }
         console.error("Private send failed", error)
+        if (error instanceof BroadcastOutcomeUnknownError) {
+          // Signed, and possibly live: keep the hash with the step that was signing, for Retry to look up.
+          const signing = PRIVATE_SEND_STEP_KINDS.find(
+            (kind) => privateFlow.statuses[kind] === "signing",
+          )
+          if (signing === "confidentialTransfer") {
+            privateFlow.unconfirmedTransferHash = error.hash
+          } else if (signing) {
+            privateFlow.hashes[signing] = error.hash
+          }
+        }
         markActiveStepFailed()
         if (isVoidTransfer(error) && broadcastHash && activityRow) {
           removePropagatingTx(activityRow(broadcastHash))

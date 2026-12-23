@@ -108,11 +108,12 @@ const useBroadcastRequest = () => {
   )
 }
 
-export const useBroadcastOptions = () => {
+/** EVM fee data of the selected chain. Pass `enabled: false` where the selection may not be an EVM send. */
+export const useBroadcastOptions = (enabled = true) => {
   const { tokenId } = useFormSnapshot()
   const selectedChainId = tokenId?.chainId
 
-  return useEstimateTypeAndFees(selectedChainId)
+  return useEstimateTypeAndFees(enabled ? selectedChainId : undefined)
 }
 
 /**
