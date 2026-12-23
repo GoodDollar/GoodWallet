@@ -7,14 +7,20 @@ import { useTranslation } from "translations"
 import { formatTokenAmount } from "@/components/Utils/tokenFormat"
 import type { User } from "@/gooddollar/stores/inviteStore"
 
-export default function TotalEarnedBox(props: { user: User }) {
+export default function TotalEarnedBox(props: {
+  user: User
+  otherChainInviteeBounty?: bigint
+}) {
   const { totalEarned, bountyAtJoin, bountyPaid } = props.user
+  const otherChainInviteeBounty = props.otherChainInviteeBounty ?? BigInt(0)
 
   const { translations } = useTranslation()
   const inviteTranslations = translations.invite
 
   const cumulativeEarned =
-    totalEarned + (bountyPaid ? bountyAtJoin / BigInt(2) : BigInt(0))
+    totalEarned +
+    (bountyPaid ? bountyAtJoin / BigInt(2) : BigInt(0)) +
+    otherChainInviteeBounty
 
   const getTotalEarned = () =>
     formatTokenAmount(formatUnits(cumulativeEarned, 18), "G$")
