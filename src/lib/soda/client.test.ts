@@ -1575,10 +1575,10 @@ describe("broadcast recovery (never sign a live transaction again)", () => {
     message: cause.message,
   })
 
-  it("a rejected transaction the node does not know is rethrown with its signed hash, not retried", async () => {
+  it("a failed broadcast the node does not know is rethrown with its signed hash, not retried", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] })
     readyToShield()
-    const error = new Error("insufficient funds for gas * price + value")
+    const error = new Error("failed to fetch")
     failAfterSigning(error, { live: false })
     // Every backoff probe (`BROADCAST_PROBE_DELAYS_MS`) finds nothing.
     mocks.publicClient.getTransaction.mockRejectedValue(notFound())
@@ -1590,10 +1590,22 @@ describe("broadcast recovery (never sign a live transaction again)", () => {
     expect(mocks.sendTx).toHaveBeenCalledTimes(1)
   })
 
-  it("a failed lookup recovers nothing: the error is rethrown with the signed hash", async () => {
+  it("a transaction the node plainly refused is rethrown as is: nothing was sent", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] })
     readyToShield()
     const error = new Error("insufficient funds for gas * price + value")
+    failAfterSigning(error, { live: false })
+    mocks.publicClient.getTransaction.mockRejectedValue(notFound())
+    const result = expect(makeClient().shield(TOKEN, 40n)).rejects.toBe(error)
+    await vi.advanceTimersByTimeAsync(5_000)
+    await result
+    expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+  })
+
+  it("a failed lookup recovers nothing: the error is rethrown with the signed hash", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    readyToShield()
+    const error = new Error("request timed out")
     failAfterSigning(error, { live: false })
     mocks.publicClient.getTransaction.mockRejectedValue(
       new Error("HTTP request failed"),
