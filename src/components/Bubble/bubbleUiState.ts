@@ -20,6 +20,13 @@ export const privateBadgeState = (
 }
 
 /**
+ * Whether the share drawer offers Verify: before any result, and again after a "not permitted" one, since the sender
+ * can grant access at any time. A permitted result replaces the button with its own actions.
+ */
+export const canVerify = (result: { permitted: boolean } | undefined) =>
+  !result?.permitted
+
+/**
  * Whether the amount stays in the unshield form after this outcome. Only a request that paid nothing (`failed`: the
  * balance did not cover it) may be edited and submitted again; after any other outcome a request exists (paid, or
  * parked / pending with a saved claim), so a second tap must not create another one.

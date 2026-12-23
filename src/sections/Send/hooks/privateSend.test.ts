@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AnalyticsEventTypes } from "@/analytics/types"
 import {
+  BroadcastOutcomeUnknownError,
   ConfidentialTransferMismatchError,
   NothingSentError,
   TransactionReplacedError,
@@ -27,6 +28,10 @@ const mocks = vi.hoisted(() => ({
   removePropagatingTx: vi.fn(),
   sendConfidential: vi.fn(),
   confirmConfidentialTransfer: vi.fn(),
+  isTransactionKnown: vi.fn(),
+  confirmTransaction: vi.fn(),
+  removeLocalActivity: vi.fn(),
+  saveLocalActivity: vi.fn(),
   resetFormData: vi.fn(),
   refreshSodaBalances: vi.fn(),
 }))
@@ -43,6 +48,11 @@ vi.mock("@/stores/transactionHistoryStore", () => ({
     addPropagatingTx: mocks.addPropagatingTx,
     removePropagatingTx: mocks.removePropagatingTx,
   },
+}))
+vi.mock("@/stores/localActivity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/stores/localActivity")>()),
+  removeLocalActivity: mocks.removeLocalActivity,
+  saveLocalActivity: mocks.saveLocalActivity,
 }))
 vi.mock("@/hooks/useTokenBalances", () => ({
   useTokenBalances: () => ({ mutateBalancesForChain: vi.fn() }),
@@ -90,6 +100,8 @@ vi.mock("./transaction", () => ({
         network: { nativeSymbol: "CELO" },
         sendConfidential: mocks.sendConfidential,
         confirmConfidentialTransfer: mocks.confirmConfidentialTransfer,
+        isTransactionKnown: mocks.isTransactionKnown,
+        confirmTransaction: mocks.confirmTransaction,
         explorerTxUrl: (hash: string) => `https://celoscan.io/tx/${hash}`,
       },
     },
@@ -613,6 +625,7 @@ describe("private send: logout or account switch mid-flow (run epoch)", () => {
     summary: undefined,
     statuses: {},
     hashes: {},
+    unconfirmedTransferHash: undefined,
     fees: {},
     seenKinds: [],
     preparing: undefined,
@@ -748,6 +761,78 @@ describe("private send: logout or account switch mid-flow (run epoch)", () => {
     expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
   })
 
+  describe("the entry stored for the sender at broadcast", () => {
+    /** A transfer broadcast in the sender's session, which then ends before the transfer settles. */
+    const broadcastThenLogOut = async () => {
+      const mined = deferred<unknown>()
+      const run = sendThenSettle(mined.promise)
+      await vi.waitFor(() =>
+        expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1),
+      )
+      abandonPrivateFlow()
+      return { mined, run }
+    }
+
+    it.each([
+      ["moved nothing", () => new NothingSentError()],
+      ["reverted", () => new TransactionRevertedError(TX_HASH)],
+      [
+        "was replaced",
+        () => new TransactionReplacedError(TX_HASH, OTHER_HASH, "replaced"),
+      ],
+    ])("is removed when the transfer %s after logout, without touching the next session", async (_name, failure) => {
+      const { mined, run } = await broadcastThenLogOut()
+      mined.reject(failure())
+      await run
+
+      expect(mocks.removeLocalActivity).toHaveBeenCalledTimes(1)
+      expect(mocks.removeLocalActivity).toHaveBeenCalledWith(
+        activityRow(TX_HASH),
+      )
+      expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+      expectUntouched()
+    })
+
+    it.each([
+      ["is still pending", () => confirmationTimeout()],
+      ["cannot be read", () => new Error("failed to fetch")],
+    ])("stays when the transfer %s after logout: it may have gone through", async (_name, failure) => {
+      const { mined, run } = await broadcastThenLogOut()
+      mined.reject(failure())
+      await run
+
+      expect(mocks.removeLocalActivity).not.toHaveBeenCalled()
+      expectUntouched()
+    })
+
+    it("stays when the transfer confirms after logout", async () => {
+      const { mined, run } = await broadcastThenLogOut()
+      mined.resolve(moved())
+      await run
+
+      expect(mocks.removeLocalActivity).not.toHaveBeenCalled()
+      expect(mocks.saveLocalActivity).not.toHaveBeenCalled()
+      expectUntouched()
+    })
+
+    it("moves to the mined hash when a repriced copy confirms after logout", async () => {
+      const { mined, run } = await broadcastThenLogOut()
+      mocks.addPropagatingTx.mockClear()
+      mined.resolve(moved(OTHER_HASH))
+      await run
+
+      expect(mocks.removeLocalActivity).toHaveBeenCalledWith(
+        activityRow(TX_HASH),
+      )
+      expect(mocks.saveLocalActivity).toHaveBeenCalledWith(
+        activityRow(OTHER_HASH),
+      )
+      expect(mocks.addPropagatingTx).not.toHaveBeenCalled()
+      expect(mocks.removePropagatingTx).not.toHaveBeenCalled()
+      expectUntouched()
+    })
+  })
+
   it("the previous session's run cannot end or overwrite the next session's run", async () => {
     const previous = startSend()
     abandonPrivateFlow()
@@ -776,5 +861,258 @@ describe("private send: logout or account switch mid-flow (run epoch)", () => {
     expect(privateFlow.isRunning).toBe(false)
     expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1)
     expect(mocks.addPropagatingTx).toHaveBeenCalledWith(activityRow(OTHER_HASH))
+  })
+})
+
+type Phase = {
+  kind: "approve" | "wrap" | "confidentialTransfer"
+  status: "signing" | "confirming" | "done"
+  hash?: string
+}
+type PhaseOptions = { onPhase: (phase: Phase) => void }
+
+/** A send that reports `phases` and then fails with `error`. */
+const sendFailsAfter = (phases: Phase[], error: unknown) =>
+  mocks.sendConfidential.mockImplementationOnce(
+    async (
+      _token: unknown,
+      _to: unknown,
+      _amount: unknown,
+      { onPhase }: PhaseOptions,
+    ) => {
+      for (const phase of phases) onPhase(phase)
+      throw error
+    },
+  )
+
+const sendSucceeds = () =>
+  mocks.sendConfidential.mockResolvedValue({
+    hash: OTHER_HASH,
+    trxMinedPromise: Promise.resolve(moved(OTHER_HASH)),
+  })
+
+describe("private send: Retry after a transfer whose broadcast outcome is unknown", () => {
+  /** The transfer was signed; the broadcast failed and the node could not be shown to know it. */
+  const signThenLoseBroadcast = async () => {
+    sendFailsAfter(
+      [{ kind: "confidentialTransfer", status: "signing" }],
+      new BroadcastOutcomeUnknownError(TX_HASH, new Error("failed to fetch")),
+    )
+    await usePrivateSendRunner()()
+    expect(privateFlow.unconfirmedTransferHash).toBe(TX_HASH)
+    // Not known to be broadcast: no hash to wait on, no Activity row.
+    expect(privateFlow.hashes.confidentialTransfer).toBeUndefined()
+    expect(privateFlow.statuses.confidentialTransfer).toBe("failed")
+    expect(privateFlow.error).toBe(en.bubble.txErrors.network)
+    expect(mocks.addPropagatingTx).not.toHaveBeenCalled()
+    mocks.sendConfidential.mockClear()
+  }
+
+  it("waits for the signed transfer instead of signing another when the node knows it", async () => {
+    await signThenLoseBroadcast()
+    mocks.isTransactionKnown.mockResolvedValue(true)
+    mocks.confirmConfidentialTransfer.mockResolvedValue(moved())
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.isTransactionKnown).toHaveBeenCalledWith(TX_HASH)
+    expect(mocks.sendConfidential).not.toHaveBeenCalled()
+    expect(mocks.confirmConfidentialTransfer).toHaveBeenCalledWith(
+      BUBBLE_TOKEN,
+      RECIPIENT,
+      TX_HASH,
+      expect.any(Function),
+    )
+    expect(mocks.addPropagatingTx).toHaveBeenCalledTimes(1)
+    expect(mocks.addPropagatingTx).toHaveBeenCalledWith(activityRow(TX_HASH))
+    expect(privateFlow.unconfirmedTransferHash).toBeUndefined()
+    expect(privateFlow.stage).toBe("receipt")
+  })
+
+  it("sends again once the node says it does not know the signed transfer", async () => {
+    await signThenLoseBroadcast()
+    mocks.isTransactionKnown.mockResolvedValue(false)
+    sendSucceeds()
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+    expect(mocks.confirmConfidentialTransfer).not.toHaveBeenCalled()
+    expect(privateFlow.unconfirmedTransferHash).toBeUndefined()
+    expect(privateFlow.hashes.confidentialTransfer).toBe(OTHER_HASH)
+    expect(privateFlow.stage).toBe("receipt")
+  })
+
+  it("signs nothing and keeps the hash when the lookup itself fails", async () => {
+    await signThenLoseBroadcast()
+    mocks.isTransactionKnown.mockRejectedValue(new Error("failed to fetch"))
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).not.toHaveBeenCalled()
+    expect(mocks.confirmConfidentialTransfer).not.toHaveBeenCalled()
+    expect(privateFlow.unconfirmedTransferHash).toBe(TX_HASH)
+    expect(privateFlow.error).toBe(en.bubble.txErrors.network)
+    expect(privateFlow.stage).toBe("progress")
+  })
+
+  it("Back clears the Send form: the signed transfer may still go through", async () => {
+    await signThenLoseBroadcast()
+
+    resetPrivateFlow()
+
+    expect(mocks.resetFormData).toHaveBeenCalledTimes(1)
+    expect(privateFlow.unconfirmedTransferHash).toBeUndefined()
+  })
+
+  it("stops when the session ends during the lookup", async () => {
+    await signThenLoseBroadcast()
+    const lookup = deferred<boolean>()
+    mocks.isTransactionKnown.mockReturnValue(lookup.promise)
+    const retry = usePrivateSendRunner()()
+
+    abandonPrivateFlow()
+    lookup.resolve(true)
+    await retry
+
+    expect(mocks.sendConfidential).not.toHaveBeenCalled()
+    expect(mocks.confirmConfidentialTransfer).not.toHaveBeenCalled()
+    expect(mocks.addPropagatingTx).not.toHaveBeenCalled()
+    expect(privateFlow.stage).toBe("form")
+  })
+})
+
+describe("private send: Retry with an approval or shield left unconfirmed", () => {
+  const WRAP_HASH = `0x${"ef".repeat(32)}` as const
+  const MINED_WRAP_HASH = `0x${"12".repeat(32)}` as const
+
+  /** The shield was broadcast and its confirmation timed out. */
+  const shieldThenTimeOut = async () => {
+    sendFailsAfter(
+      [
+        { kind: "wrap", status: "signing" },
+        { kind: "wrap", status: "confirming", hash: WRAP_HASH },
+      ],
+      confirmationTimeout(),
+    )
+    await usePrivateSendRunner()()
+    expect(privateFlow.hashes.wrap).toBe(WRAP_HASH)
+    expect(privateFlow.statuses.wrap).toBe("failed")
+    mocks.sendConfidential.mockClear()
+  }
+
+  it("confirms the pending shield before the client reads the balances again", async () => {
+    await shieldThenTimeOut()
+    mocks.isTransactionKnown.mockResolvedValue(true)
+    const confirming = deferred<object>()
+    mocks.confirmTransaction.mockReturnValue(confirming.promise)
+    sendSucceeds()
+
+    const retry = usePrivateSendRunner()()
+    await vi.waitFor(() =>
+      expect(mocks.confirmTransaction).toHaveBeenCalledWith(WRAP_HASH),
+    )
+    expect(privateFlow.statuses.wrap).toBe("confirming")
+    // Nothing is read or signed while the shield is still pending.
+    expect(mocks.sendConfidential).not.toHaveBeenCalled()
+
+    confirming.resolve({
+      receipt: { transactionHash: MINED_WRAP_HASH },
+      fee: 7n,
+    })
+    await retry
+
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+    expect(privateFlow.statuses.wrap).toBe("done")
+    expect(privateFlow.hashes.wrap).toBe(MINED_WRAP_HASH)
+    expect(privateFlow.fees.wrap).toBe(7n)
+    expect(privateFlow.stage).toBe("receipt")
+  })
+
+  it("does not send while the shield is still pending", async () => {
+    await shieldThenTimeOut()
+    mocks.isTransactionKnown.mockResolvedValue(true)
+    mocks.confirmTransaction.mockRejectedValue(confirmationTimeout())
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).not.toHaveBeenCalled()
+    expect(privateFlow.hashes.wrap).toBe(WRAP_HASH)
+    expect(privateFlow.statuses.wrap).toBe("failed")
+    expect(privateFlow.error).toBe(en.bubble.txErrors.confirmationTimeout)
+  })
+
+  it.each([
+    ["reverted", () => new TransactionRevertedError(WRAP_HASH)],
+    [
+      "was replaced",
+      () => new TransactionReplacedError(WRAP_HASH, OTHER_HASH, "replaced"),
+    ],
+  ])("lets the client shield again when the pending shield %s", async (_name, failure) => {
+    await shieldThenTimeOut()
+    mocks.isTransactionKnown.mockResolvedValue(true)
+    mocks.confirmTransaction.mockRejectedValue(failure())
+    sendSucceeds()
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+    expect(privateFlow.hashes.wrap).toBeUndefined()
+    expect(privateFlow.stage).toBe("receipt")
+  })
+
+  it("lets the client shield again when the node no longer knows the shield", async () => {
+    await shieldThenTimeOut()
+    mocks.isTransactionKnown.mockResolvedValue(false)
+    sendSucceeds()
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.confirmTransaction).not.toHaveBeenCalled()
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+    expect(privateFlow.hashes.wrap).toBeUndefined()
+  })
+
+  it("keeps the hash of a shield whose broadcast outcome is unknown, and settles it on Retry", async () => {
+    sendFailsAfter(
+      [{ kind: "wrap", status: "signing" }],
+      new BroadcastOutcomeUnknownError(WRAP_HASH, new Error("failed to fetch")),
+    )
+    await usePrivateSendRunner()()
+    expect(privateFlow.hashes.wrap).toBe(WRAP_HASH)
+    expect(privateFlow.unconfirmedTransferHash).toBeUndefined()
+    mocks.sendConfidential.mockClear()
+    mocks.isTransactionKnown.mockResolvedValue(true)
+    mocks.confirmTransaction.mockResolvedValue({
+      receipt: { transactionHash: WRAP_HASH },
+      fee: 7n,
+    })
+    sendSucceeds()
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.confirmTransaction).toHaveBeenCalledWith(WRAP_HASH)
+    expect(privateFlow.statuses.wrap).toBe("done")
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves a confirmed shield alone", async () => {
+    sendFailsAfter(
+      [
+        { kind: "wrap", status: "confirming", hash: WRAP_HASH },
+        { kind: "wrap", status: "done", hash: WRAP_HASH },
+        { kind: "confidentialTransfer", status: "signing" },
+      ],
+      new Error("user rejected the request"),
+    )
+    await usePrivateSendRunner()()
+    mocks.sendConfidential.mockClear()
+    sendSucceeds()
+
+    await usePrivateSendRunner()()
+
+    expect(mocks.isTransactionKnown).not.toHaveBeenCalled()
+    expect(mocks.confirmTransaction).not.toHaveBeenCalled()
+    expect(mocks.sendConfidential).toHaveBeenCalledTimes(1)
   })
 })

@@ -51,6 +51,11 @@ type PrivateFlowState = {
   summary: PrivateSendSummary | undefined
   statuses: Partial<Record<PrivateSendStepKind, PrivateStepStatus>>
   hashes: Partial<Record<PrivateSendStepKind, Hash>>
+  /**
+   * A transfer that was signed but whose broadcast outcome is unknown (`BroadcastOutcomeUnknownError`): it may be
+   * live. Retry looks it up before it signs another one.
+   */
+  unconfirmedTransferHash: Hash | undefined
   /** Native units each confirmed step paid (`gasUsed × effectiveGasPrice`). */
   fees: Partial<Record<PrivateSendStepKind, bigint>>
   /** Kinds reported at runtime (can include an approval the plan did not expect). */
@@ -75,6 +80,7 @@ const initialState = (): PrivateFlowState => ({
   summary: undefined,
   statuses: {},
   hashes: {},
+  unconfirmedTransferHash: undefined,
   fees: {},
   seenKinds: [],
   preparing: undefined,
@@ -96,14 +102,15 @@ export const openPrivateReview = () => {
 
 /**
  * Back to the Send form; ignored while a step is running. The form keeps its values, unless a transfer was broadcast
- * and its outcome is still unknown (e.g. its confirmation timed out): it may yet go through, so the same send must not
- * be one Confirm away from being signed a second time.
+ * (or signed, with its broadcast in doubt) and its outcome is still unknown (e.g. its confirmation timed out): it may
+ * yet go through, so the same send must not be one Confirm away from being signed a second time.
  */
 export const resetPrivateFlow = () => {
   if (privateFlow.isRunning) return
   if (
     privateFlow.stage === "progress" &&
-    privateFlow.hashes.confidentialTransfer
+    (privateFlow.hashes.confidentialTransfer ||
+      privateFlow.unconfirmedTransferHash)
   ) {
     resetFormData()
   }

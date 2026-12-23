@@ -42,7 +42,9 @@ export const useNetworkFee = () => {
   const selectedCurrency = useSelectedCurrency()
   const { isPrivateActive } = usePrivateSendState()
   const { data: privatePlan } = usePrivateSendPlan()
-  const { data: broadcastOptions } = useBroadcastOptions()
+  // Only a private send prices its fee here. This hook runs for every chain's Send form, and an EVM fee estimate
+  // for a Bitcoin / Solana / XRP selection fails and is retried on an interval.
+  const { data: broadcastOptions } = useBroadcastOptions(isPrivateActive)
   const { data: networkGasPrice } = useNetworkGasPrice(isPrivateActive)
 
   const isEvm =

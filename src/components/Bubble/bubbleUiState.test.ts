@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 
-import { keepsUnshieldAmount, privateBadgeState } from "./bubbleUiState"
+import {
+  canVerify,
+  keepsUnshieldAmount,
+  privateBadgeState,
+} from "./bubbleUiState"
 
 describe("privateBadgeState", () => {
   it("shows a known balance, zero included, whatever the loading state", () => {
@@ -19,6 +23,20 @@ describe("privateBadgeState", () => {
     undefined,
   ])("is unavailable, not loading forever, when the read ended with %s", (privateBalance) => {
     expect(privateBadgeState(privateBalance, false)).toBe("unavailable")
+  })
+})
+
+describe("canVerify", () => {
+  it("offers Verify before any result", () => {
+    expect(canVerify(undefined)).toBe(true)
+  })
+
+  it("keeps Verify after a denied result, so access granted later can be checked on the same hash", () => {
+    expect(canVerify({ permitted: false })).toBe(true)
+  })
+
+  it("hides Verify once the transfer is verified as shared", () => {
+    expect(canVerify({ permitted: true })).toBe(false)
   })
 })
 

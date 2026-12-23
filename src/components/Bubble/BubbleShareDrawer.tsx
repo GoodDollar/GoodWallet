@@ -9,6 +9,7 @@ import { formatTokenAmount } from "@/components/Utils/tokenFormat"
 import { toFriendlyTxError } from "@/components/Utils/txErrors"
 import type {
   ShareTransactionResult,
+  SodaClient,
   VerifySharedTransactionResult,
 } from "@/lib/soda/client"
 import { CELO_BUBBLE, CELO_MAINNET_CHAIN_ID } from "@/lib/soda/config"
@@ -22,6 +23,7 @@ import { useTranslation } from "@/translations"
 
 import styles from "./Bubble.module.css"
 import { BubbleUnlockError } from "./BubbleUnlockButton"
+import { canVerify } from "./bubbleUiState"
 import { useBubbleUnlock } from "./useBubbleUnlock"
 
 export type ShareDrawerTab = "share" | "verify"
@@ -62,27 +64,37 @@ const useCopyFeedback = () => {
   return { copiedKey, copy }
 }
 
-/**
- * Direct on-chain sharing of Bubble private transfers: grant one wallet read access to one transfer's encrypted
- * amount (`GCACL.permit`), and verify + decrypt a transfer someone shared with this wallet.
- */
-export const BubbleShareDrawer = ({
-  isOpen,
-  onClose,
-  initialTab = "share",
-  initialTxHash,
-  recentPrivateTxs,
-}: {
+type BubbleShareDrawerProps = {
   isOpen: boolean
   onClose: () => void
   initialTab?: ShareDrawerTab
   initialTxHash?: string
   recentPrivateTxs?: readonly RecentPrivateTx[]
-}) => {
+}
+
+/**
+ * Direct on-chain sharing of Bubble private transfers: grant one wallet read access to one transfer's encrypted
+ * amount (`GCACL.permit`), and verify + decrypt a transfer someone shared with this wallet.
+ *
+ * Its state is keyed by account: a decrypted amount, a permission result or a verification still in flight belongs
+ * to the wallet that asked, and must not carry over if the account changes while the drawer is mounted.
+ */
+export const BubbleShareDrawer = (props: BubbleShareDrawerProps) => {
+  const client = useSodaClient(CELO_MAINNET_CHAIN_ID)
+  return <ShareDrawer key={client?.account ?? ""} client={client} {...props} />
+}
+
+const ShareDrawer = ({
+  client,
+  isOpen,
+  onClose,
+  initialTab = "share",
+  initialTxHash,
+  recentPrivateTxs,
+}: BubbleShareDrawerProps & { client: SodaClient | undefined }) => {
   const { translations, locale } = useTranslation()
   const t = translations.bubble.share
   const txErrors = translations.bubble.txErrors
-  const client = useSodaClient(CELO_MAINNET_CHAIN_ID)
   const bubbleUnlock = useBubbleUnlock(UNLOCK_TOKEN)
   const { unlock, isUnlocking, error: unlockError } = bubbleUnlock
   const sharedList = useSharedTransactions(
@@ -222,7 +234,7 @@ export const BubbleShareDrawer = ({
 
   return (
     <Drawer open={isOpen} onClose={onClose} dismissible={!busy}>
-      <Box vertical gap="default">
+      <Box vertical gap="default" scroll>
         <Text style="20-600" align="center">
           {t.title}
         </Text>
@@ -423,7 +435,7 @@ export const BubbleShareDrawer = ({
                 {verifyError}
               </p>
             )}
-            {!verifyResult && (
+            {canVerify(verifyResult) && (
               <Button
                 variant="solid"
                 full
