@@ -169,6 +169,7 @@ export const setupListeners = (
           methods,
           response: "error",
         })
+        return
       }
       refreshSessions()
     } else {
@@ -396,9 +397,6 @@ export const setupListeners = (
       })
     }
   refreshSessions()
-  captureEvent({
-    type: AnalyticsEventTypes.WalletConnectSessionDeleted,
-  })
 
   walletConnectInstance.on("session_proposal", onSessionProposal)
   walletConnectInstance.on("session_request", onSessionRequest)

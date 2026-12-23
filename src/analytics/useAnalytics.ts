@@ -5,12 +5,20 @@ import type { Addresses } from "@/login"
 import { trackingPreferences } from "@/stores/trackingPreferencesStore"
 import type { Tokens } from "@/tokens/types"
 
+import {
+  clearGoogleAnalyticsUser,
+  identifyGoogleAnalyticsUser,
+  trackGoogleAnalyticsEvent,
+} from "./googleAnalytics"
 import type { AnalyticsEvent } from "./types"
 
 export const identifyUser = async (addresses: Addresses) => {
   if (trackingPreferences.Amplitude === "denied") return
   const userId = addresses.get("EVM")
   if (!userId) return
+
+  identifyGoogleAnalyticsUser(userId)
+
   const { setUserId, Identify, identify } = await import(
     "@amplitude/analytics-browser"
   )
@@ -25,6 +33,8 @@ export const identifyUser = async (addresses: Addresses) => {
 
 export const captureEvent = async (event: AnalyticsEvent) => {
   if (trackingPreferences.Amplitude === "denied") return
+
+  trackGoogleAnalyticsEvent(event)
 
   const { track } = await import("@amplitude/analytics-browser")
   const { type, ...rest } = event
@@ -50,6 +60,7 @@ export const updateNetWorth = async (balances: Balances, tokens: Tokens) => {
 }
 
 export const logout = async () => {
+  clearGoogleAnalyticsUser()
   if (trackingPreferences.Amplitude === "denied") return
   const { reset } = await import("@amplitude/analytics-browser")
   reset()

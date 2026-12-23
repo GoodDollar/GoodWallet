@@ -438,7 +438,12 @@ export default function RouteSlider(
           toChainId: selectedRoute.toChainId,
           fromTokenSymbol: selectedRoute.fromToken.symbol,
           toTokenSymbol: selectedRoute.toToken.symbol,
-          amount: formattedAmount,
+          amount: Number(
+            formatUnits(
+              BigInt(selectedRoute.fromAmount),
+              selectedRoute.fromToken.decimals,
+            ),
+          ),
           usdAmount: Number(selectedRoute.fromAmountUSD),
         })
         mutateBalances(selectedRoute.fromChainId)
@@ -481,7 +486,12 @@ export default function RouteSlider(
         toChainId: selectedRoute.toChainId,
         fromTokenSymbol: selectedRoute.fromToken.symbol,
         toTokenSymbol: selectedRoute.toToken.symbol,
-        amount: formattedAmount,
+        amount: Number(
+          formatUnits(
+            BigInt(selectedRoute.fromAmount),
+            selectedRoute.fromToken.decimals,
+          ),
+        ),
         reason:
           error instanceof Error
             ? `${error.name} : ${error.message} `

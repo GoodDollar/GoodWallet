@@ -6,6 +6,8 @@ import { subscribeKey } from "valtio/utils"
 
 import { config } from "./config"
 import {
+  discardPendingGoogleAnalytics,
+  flushPendingGoogleAnalytics,
   loadGoogleAnalytics,
   setGoogleAnalyticsDisabled,
 } from "./src/analytics/googleAnalytics"
@@ -52,7 +54,14 @@ const initSentryIdempotent = async (trackingState: TrackingState) => {
       }),
     ],
     tracePropagationTargets: [/^\/api\//],
-    sendDefaultPii: false,
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: false,
+      httpBodies: [],
+      urlQueryParams: false,
+      stackFrameVariables: false,
+    },
   })
 }
 
@@ -85,7 +94,15 @@ const initGoogleAnalyticsIdempotent = (trackingState: TrackingState) => {
   const { measurementId } = config.googleAnalyticsConfig
   if (!measurementId) return
   setGoogleAnalyticsDisabled(measurementId, trackingState !== "allowed")
-  if (trackingState !== "allowed" || isGoogleAnalyticsInit) return
+  if (trackingState === "denied") {
+    discardPendingGoogleAnalytics()
+    return
+  }
+  if (trackingState !== "allowed") return
+  if (isGoogleAnalyticsInit) {
+    flushPendingGoogleAnalytics()
+    return
+  }
   isGoogleAnalyticsInit = true
   loadGoogleAnalytics(measurementId)
 }
