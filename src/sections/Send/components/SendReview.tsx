@@ -99,7 +99,7 @@ export function SendReview() {
           symbol: selectedToken.symbol,
           tokenAddress: selectedToken.address,
           amount: tokenAmount,
-          usdAmount: usdAmount ?? 0,
+          usdAmount: Number.isFinite(usdAmount) ? usdAmount : 0,
         })
         updateToast({
           id: toastId,
