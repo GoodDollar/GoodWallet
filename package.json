@@ -27,7 +27,7 @@
     "@gooddollar/goodprotocol": "^2.2.0",
     "@goodwidget/ai-credits-widget": "0.1.19",
     "@goodwidget/bridging-widget": "0.1.2",
-    "@goodwidget/core": "0.1.7",
+    "@goodwidget/core": "patch:@goodwidget/core@npm%3A0.1.7#~/.yarn/patches/@goodwidget-core-npm-0.1.7-3d0569bd1d.patch",
     "@goodwidget/embed": "0.1.6",
     "@goodwidget/goodreserve-widget": "0.1.10",
     "@goodwidget/streaming-widget": "0.1.3",
@@ -109,6 +109,8 @@
     "not op_mini all"
   ],
   "resolutions": {
-    "esbuild": "0.25.10"
+    "esbuild": "0.25.10",
+    "viem": "2.54.0",
+    "@goodwidget/core@npm:0.1.7": "patch:@goodwidget/core@npm%3A0.1.7#~/.yarn/patches/@goodwidget-core-npm-0.1.7-3d0569bd1d.patch"
   }
 }

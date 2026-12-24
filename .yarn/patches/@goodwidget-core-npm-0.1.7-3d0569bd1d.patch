@@ -1,0 +1,32 @@
+diff --git a/package.json b/package.json
+index 6d8b464a874825cfffc83dc13c6ac7592bafc1f0..1f3900b48e84640103891f76d935203175a5597e 100644
+--- a/package.json
++++ b/package.json
+@@ -32,7 +32,8 @@
+   },
+   "peerDependencies": {
+     "react": ">=18.0.0",
+-    "react-native": ">=0.76.0"
++    "react-native": ">=0.76.0",
++    "viem": "^2.0.0"
+   },
+   "peerDependenciesMeta": {
+     "react-native": {
+@@ -41,7 +42,6 @@
+   },
+   "dependencies": {
+     "tamagui": "1.121.0",
+-    "viem": "^2.0.0",
+     "@goodwidget/ui": "0.1.10"
+   },
+   "devDependencies": {
+@@ -50,7 +50,8 @@
+     "@types/react": "^18.3.0",
+     "@types/node": "^22.10.0",
+     "tsup": "^8.4.0",
+-    "typescript": "^5.7.0"
++    "typescript": "^5.7.0",
++    "viem": "^2.0.0"
+   },
+   "scripts": {
+     "build": "tsup",

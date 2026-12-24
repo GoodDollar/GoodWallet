@@ -1,11 +1,14 @@
 # GoodWallet EVM RPC fallback
 
-The native wallet now uses the **existing** `@goodwidget/core/viemFallbackClient`
-for standard EVM reads. One lazy client per chain is shared by both viem
-call sites and the compatibility ethers provider. A chain's configured
-primary is attempted first; the remaining endpoints are tried in order if
-the request fails. Genuine contract reverts/user rejection are not retried
-as endpoint failures by viem. If all endpoints fail, the request still fails.
+The native wallet creates its EVM `PublicClient` and `WalletClient` instances
+directly via `@goodwidget/core/viemFallbackClient` (with `viem` as a peer
+dependency). One lazy public client per chain is shared by both viem call
+sites and the compatibility ethers provider. Requests use viem's default
+`fallback(...)` transport across the ordered endpoint list (`rank: false`,
+`retryCount: 1`). A chain's configured primary is attempted first; the
+remaining endpoints are tried in order if a request fails. Genuine contract
+reverts/user rejection are not retried as endpoint failures by viem. If all
+endpoints fail, the request still fails.
 
 ## Configuration
 
@@ -92,11 +95,11 @@ still honored; operators should replace known unhealthy primaries.
 - The installed Bridge widget takes the same ordered lists for its four public
   clients. GoodReserve 0.1.10 exposes only a single XDC RPC URL; its internal
   read client is not switched until a multi-RPC API is available.
-- A signed transaction is sent only to the primary. Both latest and pending nonce reads are
-  pinned to that same RPC to keep replacement decisions consistent; a transient nonce read can retry once on that node. No automatic resubmit
-  to another RPC on timeout/error; the primary must support writes. The
-  same applies to node-local filters/subscriptions. Normal receipt reads
-  can fail over. Local account, nonce logic and approvals are unchanged.
+- Default HTTPS clients use viem's default `fallback(...)` transport from
+  `@goodwidget/core/viemFallbackClient` for reads, nonces, and broadcasts.
+  Explicit `rpcUrl` overrides and plain-HTTP dev primaries stay pinned to
+  that single RPC (with one same-node retry for `eth_getTransactionCount`).
+  Local account, nonce logic and approvals are unchanged.
 - Non-EVM chain providers and signed transaction payloads are unchanged.
 - Failed identity/UBI requests can recover in a visible wallet with an
   active account rather than remaining permanently stuck until navigation.

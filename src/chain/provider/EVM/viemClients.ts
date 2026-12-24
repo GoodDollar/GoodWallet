@@ -1,10 +1,15 @@
-import { createViemFallbackClient } from "@goodwidget/core/viemFallbackClient"
 import {
-  createPublicClient,
+  createViemFallbackClient,
+  type ViemFallbackClient,
+} from "@goodwidget/core/viemFallbackClient"
+import {
+  type Account,
+  type Address,
   custom,
   http,
   type PublicClient,
   type Transport,
+  type WalletClient,
 } from "viem"
 
 import { AVAILABLE_EVM_CHAINS } from "@/chain/chains"
@@ -17,9 +22,8 @@ type WalletRpcRequest = {
 }
 type RpcRequest = (request: WalletRpcRequest) => Promise<unknown>
 
-const clients = new Map<string, PublicClient>()
-const fallbackClients = new Map<number, Promise<RpcRequest>>()
-const pinnedClients = new Map<string, PublicClient>()
+const publicClients = new Map<string, Promise<PublicClient>>()
+const helpers = new Map<number, ViemFallbackClient>()
 
 function getChain(chainId: number) {
   const chain = AVAILABLE_EVM_CHAINS.get(chainId)
@@ -27,19 +31,16 @@ function getChain(chainId: number) {
   return chain
 }
 
-function getFallbackRequest(chainId: number): Promise<RpcRequest> {
-  const existing = fallbackClients.get(chainId)
+function getFallbackHelper(chainId: number): ViemFallbackClient {
+  const existing = helpers.get(chainId)
   if (existing) return existing
 
-  const chain = getChain(chainId)
   const urls = getWalletRpcUrls(chainId)
   const catalog = [{ chainId, rpcs: urls }]
-
   // The shared helper also supports live Chainlist discovery. For a wallet
   // we deliberately restrict it to vetted/configured endpoints, so account
   // reads are not sent to arbitrary newly-listed RPCs. Seed its ephemeral
   // cache with this local catalog; even a refresh uses that catalog only.
-  // Replace the chain's advertised default URLs as the helper appends them.
   // No browser storage, discovery service, or perpetual health polling.
   const helper = createViemFallbackClient(
     {
@@ -51,107 +52,113 @@ function getFallbackRequest(chainId: number): Promise<RpcRequest> {
       fetch: async () => Response.json([{ chainId, rpc: urls }]),
     },
   )
-  const pending = helper
-    .createPublicClient({
-      chain: {
-        // The helper and wallet may depend on different viem versions. Its
-        // client is used only for raw requests, not chain-specific actions.
-        id: chain.id,
-        name: chain.name,
-        nativeCurrency: chain.nativeCurrency,
-        rpcUrls: { default: { http: urls } },
+  helpers.set(chainId, helper)
+  return helper
+}
+
+function getChainWithUrls(chainId: number, urls: string[]) {
+  const chain = getChain(chainId)
+  return {
+    ...chain,
+    rpcUrls: {
+      ...chain.rpcUrls,
+      default: {
+        ...chain.rpcUrls.default,
+        http: urls,
       },
-      fallbackRpcs: urls,
-    })
-    .then((client) => client.request as RpcRequest)
-    .catch((error) => {
-      fallbackClients.delete(chainId)
-      throw error
-    })
-  fallbackClients.set(chainId, pending)
-  return pending
+    },
+  }
 }
 
-// Only idempotent reads can cross RPC providers. Filter/subscription methods
-// depend on node-local state; writes (including a signed raw transaction) must
-// not be retried automatically on an ambiguous response.
-const READ_METHODS = new Set([
-  "eth_chainId",
-  "net_version",
-  "eth_blockNumber",
-  "eth_call",
-  "eth_estimateGas",
-  "eth_gasPrice",
-  "eth_maxPriorityFeePerGas",
-  "eth_feeHistory",
-  "eth_getBalance",
-  "eth_getCode",
-  "eth_getStorageAt",
-  "eth_getProof",
-  "eth_getTransactionByHash",
-  "eth_getTransactionReceipt",
-  "eth_getBlockByHash",
-  "eth_getBlockByNumber",
-  "eth_getBlockTransactionCountByHash",
-  "eth_getBlockTransactionCountByNumber",
-  "eth_getTransactionByBlockHashAndIndex",
-  "eth_getTransactionByBlockNumberAndIndex",
-  "eth_getLogs",
-  "eth_getBlockReceipts",
-])
+function pinnedRpcTransport(chainId: number, primary: string): Transport {
+  const chain = getChainWithUrls(chainId, [primary])
+  const nonceTransport = http(primary, { retryCount: 1 })({ chain })
+  const requestTransport = http(primary, { retryCount: 0 })({ chain })
 
-export function requestWalletRpc(
-  chainId: number,
-  request: WalletRpcRequest,
-): Promise<unknown> {
-  const primary = getWalletRpcUrls(chainId)[0]
-  // Both latest and pending nonce reads are used jointly by prepareTx.
-  // Keep both on the broadcast node to avoid inconsistent replacement decisions.
-  if (
-    READ_METHODS.has(request.method) &&
-    new URL(primary).protocol !== "http:"
-  ) {
-    return getFallbackRequest(chainId).then((send) => send(request))
-  }
-  const isNonceRead = request.method === "eth_getTransactionCount"
-  const pinnedKey = `${chainId}:${isNonceRead ? "nonce" : "other"}`
-  let pinned = pinnedClients.get(pinnedKey)
-  if (!pinned) {
-    pinned = createPublicClient({
-      chain: getChain(chainId),
-      // A nonce read is safe to retry once on the same node. Never reuse
-      // this transport for writes or node-local filters.
-      transport: http(primary, { retryCount: isNonceRead ? 1 : 0 }),
-    })
-    pinnedClients.set(pinnedKey, pinned)
-  }
-  return (pinned.request as RpcRequest)(request)
-}
-
-export function walletRpcTransport(chainId: number): Transport {
-  // Keep the wallet's public/client API synchronous; resolve the shared async
-  // helper on its first request. Do not stack retries on its own fallback.
   return custom(
-    { request: (request) => requestWalletRpc(chainId, request) },
-    { key: "goodwallet-rpc", name: "GoodWallet RPC", retryCount: 0 },
+    {
+      request: ({ method, params }) => {
+        const transport =
+          method === "eth_getTransactionCount"
+            ? nonceTransport
+            : requestTransport
+        return transport.request({ method, params })
+      },
+    },
+    {
+      key: "goodwallet-pinned-rpc",
+      name: "GoodWallet Pinned RPC",
+      retryCount: 0,
+    },
   )
 }
 
-export function getViemClient(chainId: number, rpcUrl?: string): PublicClient {
+const overrideHelper = createViemFallbackClient(
+  { get: () => null },
+  {
+    rank: false,
+    fetch: async () => Response.json([]),
+  },
+)
+
+export function getViemClient(
+  chainId: number,
+  rpcUrl?: string,
+): Promise<PublicClient> {
   const cacheKey = `${chainId}-${rpcUrl ?? "default"}`
-  const cached = clients.get(cacheKey)
+  const cached = publicClients.get(cacheKey)
   if (cached) return cached
-  const chain = getChain(chainId)
-  const client = createPublicClient({
-    chain,
-    // Explicit caller override remains pinned, e.g. a route that deliberately
-    // requests a particular RPC. Default calls use the shared fallback.
-    transport: rpcUrl
-      ? http(rpcUrl, { retryCount: 0 })
-      : walletRpcTransport(chainId),
+
+  const urls = rpcUrl ? [rpcUrl] : getWalletRpcUrls(chainId)
+  const primary = urls[0]
+  const helper = rpcUrl ? overrideHelper : getFallbackHelper(chainId)
+  const pinnedHttp =
+    rpcUrl ?? (new URL(primary).protocol === "http:" ? primary : undefined)
+
+  const pending = helper
+    .createPublicClient({
+      chain: getChainWithUrls(chainId, urls),
+      // Explicit caller override or plain HTTP dev primary stays pinned.
+      ...(pinnedHttp
+        ? { transport: pinnedRpcTransport(chainId, pinnedHttp) }
+        : { fallbackRpcs: urls }),
+    })
+    .catch((error) => {
+      publicClients.delete(cacheKey)
+      throw error
+    })
+
+  publicClients.set(cacheKey, pending)
+  return pending
+}
+
+export async function getViemWalletClient({
+  account,
+  chainId,
+}: {
+  account: Account | Address
+  chainId: number
+}): Promise<WalletClient> {
+  const urls = getWalletRpcUrls(chainId)
+  const primary = urls[0]
+  const helper = getFallbackHelper(chainId)
+  const isPlainHttp = new URL(primary).protocol === "http:"
+
+  return helper.createWalletClient({
+    account,
+    chain: getChainWithUrls(chainId, urls),
+    ...(isPlainHttp
+      ? { transport: pinnedRpcTransport(chainId, primary) }
+      : { fallbackRpcs: urls }),
   })
-  clients.set(cacheKey, client)
-  return client
+}
+
+export async function requestWalletRpc(
+  chainId: number,
+  request: WalletRpcRequest,
+): Promise<unknown> {
+  const client = await getViemClient(chainId)
+  return (client.request as RpcRequest)(request)
 }
 
 /** Actual execution fee in base units; pending or unavailable receipts have no fee yet. */
@@ -161,7 +168,8 @@ export async function getTransactionGasFee([hash, chainId]: [
 ]): Promise<bigint | null> {
   if (!AVAILABLE_EVM_CHAINS.has(chainId)) return null
   try {
-    const receipt = await getViemClient(chainId).getTransactionReceipt({
+    const client = await getViemClient(chainId)
+    const receipt = await client.getTransactionReceipt({
       hash: hash as `0x${string}`,
     })
     return receipt.effectiveGasPrice == null || receipt.gasUsed == null

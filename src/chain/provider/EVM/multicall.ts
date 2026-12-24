@@ -25,7 +25,7 @@ export async function getAmounts(
   if (!multicallAddress) {
     throw new Error(`No multicall address found for chain id ${chainId}`)
   }
-  const client = getViemClient(chainId)
+  const client = await getViemClient(chainId)
   const callData = imap(tokens.keys(), (tokenAddress) =>
     isNativeToken(tokenAddress)
       ? {
