@@ -1,5 +1,5 @@
 import type { FixedNumber } from "ethers/utils"
-import { isAddress } from "viem"
+import { type Address, isAddress } from "viem"
 
 import { AnalyticsEventTypes } from "@/analytics/types"
 import { captureEvent } from "@/analytics/useAnalytics"
@@ -17,8 +17,19 @@ import { NormalizedAddressMap } from "@/hooks/useTokenBalances/NormalizedAddress
 import * as alchemy from "../EVM/alchemy"
 import * as multicall from "../EVM/multicall"
 import type { EVMProvider } from "./types"
+import { getViemClient } from "./viemClients"
 
 const alchemySupportedChainIds = config.alchemyConfig.chainIds as number[]
+
+function isAlchemyRpc(value: string): boolean {
+  try {
+    return /(^|\.)alchemy(?:api)?\.io$|(^|\.)alchemy\.com$/.test(
+      new URL(value).hostname,
+    )
+  } catch {
+    return false
+  }
+}
 
 export const getEVMProvider = (): EVMProvider => {
   return {
@@ -43,48 +54,53 @@ export const getEVMProvider = (): EVMProvider => {
     },
     isValidAddress: isAddress,
     getAmounts: async (chainId, tokensOfChain, address) => {
-      if (!alchemySupportedChainIds.includes(chainId)) {
+      const rpc = config.rpcUrls[chainId]
+      // The proprietary Alchemy method is only an optimization. Generic RPCs
+      // (and unconfigured chains using the curated defaults) use multicall.
+      if (
+        !alchemySupportedChainIds.includes(chainId) ||
+        !rpc ||
+        !isAlchemyRpc(rpc)
+      ) {
         return multicall.getAmounts(chainId, tokensOfChain, address)
       }
-      const rpc = config.rpcUrls[chainId]
-      if (!rpc) {
-        throw Error(`RPC for chainId ${chainId} does not exist`)
-      }
-
-      const amountsForChain = new NormalizedAddressMap<string, FixedNumber>(
-        EVM_FAMILY,
-      )
-      const alchemyTokenBalancesPromise = alchemy.getTokenBalances(rpc, address)
-      const nativeToken = tokensOfChain.native
-      if (nativeToken) {
-        const ethersProvider = getEthersProvider(chainId)
-        const nativeBalanceWei = await ethersProvider.getBalance(address)
-        if (nativeBalanceWei > 0) {
-          const nativeBalance = parseAmount(
-            nativeBalanceWei,
-            nativeToken.decimals,
-          )
-          amountsForChain.set(nativeToken.address, nativeBalance)
-        }
-      }
       try {
-        const alchemyAmounts = await alchemyTokenBalancesPromise
-        for (const [address, amountWei] of alchemyAmounts) {
-          const token = tokensOfChain.get(address)
+        const amountsForChain = new NormalizedAddressMap<string, FixedNumber>(
+          EVM_FAMILY,
+        )
+        const nativeToken = tokensOfChain.native
+        const [alchemyAmounts, nativeBalanceWei] = await Promise.all([
+          alchemy.getTokenBalances(rpc, address),
+          nativeToken
+            ? getViemClient(chainId).getBalance({ address: address as Address })
+            : Promise.resolve(BigInt(0)),
+        ])
+        if (nativeToken && nativeBalanceWei > BigInt(0)) {
+          amountsForChain.set(
+            nativeToken.address,
+            parseAmount(nativeBalanceWei, nativeToken.decimals),
+          )
+        }
+        for (const [tokenAddress, amountWei] of alchemyAmounts) {
+          const token = tokensOfChain.get(tokenAddress)
           if (token) {
-            const balance = parseAmountBytes(amountWei, token.decimals)
-            amountsForChain.set(address, balance)
+            amountsForChain.set(
+              tokenAddress,
+              parseAmountBytes(amountWei, token.decimals),
+            )
           }
         }
-      } catch (e) {
-        console.error(`Error getting alchemy balance for chainId ${chainId}`, e)
+        return amountsForChain
+      } catch {
+        // Do not report an empty balance map when the proprietary endpoint
+        // fails: use standard ERC-20 reads over the actual fallback transport.
         captureEvent({
           type: AnalyticsEventTypes.TokenBalanceError,
           chainId,
-          reason: e instanceof Error ? e.message : "Unknown",
+          reason: "Alchemy balance lookup failed; using standard multicall",
         })
+        return multicall.getAmounts(chainId, tokensOfChain, address)
       }
-      return amountsForChain
     },
     // call this from the client, move the switch server side
     getTransactions: async (chainId, address) => {

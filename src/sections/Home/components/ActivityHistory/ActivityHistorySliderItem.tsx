@@ -3,7 +3,12 @@ import useSWRImmutable from "swr/immutable"
 import { Button } from "ui"
 
 import { formatUnits } from "ethers-utils"
-import { AVAILABLE_CHAINS, toExplorerUrl } from "@/chain/chains"
+import {
+  AVAILABLE_CHAINS,
+  AVAILABLE_EVM_CHAINS,
+  toExplorerUrl,
+} from "@/chain/chains"
+import { getViemClient } from "@/chain/provider/EVM/viemClients"
 import { getChainProvider } from "@/chain/provider/provider"
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
 import { truncateString } from "@/components/Utils/format"
@@ -11,7 +16,6 @@ import {
   formatTokenAmount,
   formatTokenValue,
 } from "@/components/Utils/tokenFormat"
-import { config } from "@/config"
 import { useSelectedCurrency } from "@/stores/currencyStore"
 
 import type { ActivityHistoryItem } from "./ActivityHistoryItem"
@@ -21,24 +25,11 @@ export async function getTransactionGasPrice([txHash, chainId]: [
   string,
   number,
 ]): Promise<number | null> {
-  const url = config.rpcUrls[chainId]
-  if (!url) return null
-  if (!url.includes("alchemy")) return null
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "eth_getTransactionByHash",
-      params: [txHash],
-    }),
+  if (!AVAILABLE_EVM_CHAINS.has(chainId)) return null
+  const transaction = await getViemClient(chainId).getTransaction({
+    hash: txHash as `0x${string}`,
   })
-  const json = await res.json()
-  // Return the numeric value of gasPrice if present.
-  return json.result && json.result.gasPrice
-    ? parseInt(json.result.gasPrice, 16)
-    : null
+  return transaction.gasPrice == null ? null : Number(transaction.gasPrice)
 }
 
 export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {

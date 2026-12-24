@@ -113,13 +113,25 @@ const actions = {
   },
 }
 
-const refresh = async (chainId: ChainId, address: string | undefined) => {
-  try {
-    if (!address) {
-      actions.setError(chainId, "No address")
-      return
-    }
+const inFlight = new Map<ChainId, { address: string }>()
+const retryAt = new Map<ChainId, number>()
+const RETRY_INTERVAL_MS = 30_000
 
+const refresh = async (chainId: ChainId, address: string | undefined) => {
+  if (!address) {
+    inFlight.delete(chainId)
+    retryAt.delete(chainId)
+    actions.setError(chainId, "No address")
+    return
+  }
+  if (inFlight.get(chainId)?.address === address) return
+  const attempt = { address }
+  inFlight.set(chainId, attempt)
+  const isCurrent = () =>
+    inFlight.get(chainId) === attempt &&
+    sessionState.addresses?.get("EVM") === address
+  retryAt.delete(chainId)
+  try {
     const identity = identityStore[chainId]
     if (identity.isLoading) {
       return
@@ -157,6 +169,7 @@ const refresh = async (chainId: ChainId, address: string | undefined) => {
       contract.dailyCyclePool() as Promise<bigint>,
     ])
 
+    if (!isCurrent()) return
     if (paused) {
       actions.setError(chainId, "Contract paused")
       return
@@ -183,6 +196,7 @@ const refresh = async (chainId: ChainId, address: string | undefined) => {
         address,
         callData,
       )
+      if (!isCurrent()) return
       actions.setCanClaim(
         chainId,
         amount,
@@ -208,8 +222,13 @@ const refresh = async (chainId: ChainId, address: string | undefined) => {
   } catch (e) {
     console.error("refreshUbiStore", chainId, e)
     const error = e instanceof Error ? e.message : String(e)
-    actions.setError(chainId, error)
+    if (isCurrent()) {
+      actions.setError(chainId, error)
+      retryAt.set(chainId, Date.now() + RETRY_INTERVAL_MS)
+    }
     return
+  } finally {
+    if (inFlight.get(chainId) === attempt) inFlight.delete(chainId)
   }
 }
 
@@ -224,21 +243,34 @@ export const refreshUbiStore = (chainId: ChainId | "all") => {
   }
 }
 
-subscribeKey(sessionState, "addresses", () => refreshUbiStore("all"))
+subscribeKey(sessionState, "addresses", () => {
+  for (const chainId of GOODDOLLAR_NETS) {
+    claimUBIStore[chainId] = { status: "idle" }
+    retryAt.delete(chainId)
+  }
+  refreshUbiStore("all")
+})
 subscribe(identityStore, () => refreshUbiStore("all"))
 
-setInterval(() => {
-  const now = Date.now()
-  for (const chainId of GOODDOLLAR_NETS) {
-    const claim = claimUBIStore[chainId]
-    if (claim.status === "idle" || claim.status === "error") {
-      continue
+if (typeof window !== "undefined")
+  setInterval(() => {
+    if (document.visibilityState !== "visible") return
+    const now = Date.now()
+    for (const chainId of GOODDOLLAR_NETS) {
+      const claim = claimUBIStore[chainId]
+      if (claim.status === "idle") continue
+      if (claim.status === "error") {
+        const nextRetry = retryAt.get(chainId)
+        if (nextRetry !== undefined && now >= nextRetry) {
+          refreshUbiStore(chainId)
+        }
+        continue
+      }
+      // This is only true from 12:00 UTC and until the first claim for that cycle has been made.
+      if (now > claim.nextClaim) {
+        refreshUbiStore(chainId)
+      }
     }
-    // This is only true from 12:00 UTC and until the first claim for that cycle has been made.
-    if (now > claim.nextClaim) {
-      refreshUbiStore(chainId)
-    }
-  }
-}, 1000)
+  }, 1000)
 
 refreshUbiStore("all")
