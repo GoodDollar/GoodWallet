@@ -1,0 +1,58 @@
+{
+  "specVersion": 1,
+  "kind": "meta",
+  "feature": "solid-new-year-ad",
+  "description": "Hand-authored facts the Penpot file cannot express: which Penpot component maps to which code, and behaviour notes. Reviewed by a human; validated against the repo and presets.ts by spec-to-tamagui.mjs.",
+  "statusLegend": {
+    "exists": "Reuse as-is. File and export must resolve in the repo (validated).",
+    "extend": "Reuse an existing component and add behaviour/variants (named in `change`).",
+    "new": "Does not exist. `proposedFile` is a suggestion, final location is decided in the [Feature].",
+    "third-party": "Rendered by a third-party SDK. The Penpot frame is a placeholder, nothing to build.",
+    "slot": "Placeholder for an embedded widget (Claim, AI Credits, ...). Mount the existing widget as-is; nothing to build or restyle."
+  },
+  "componentMap": {
+    "WidgetTabs": {
+      "status": "exists",
+      "file": "packages/ui/src/components/WidgetTabs.tsx",
+      "export": "WidgetTabs",
+      "notes": "Unchanged, Claim tab active."
+    },
+    "WidgetVersion": {
+      "status": "exists",
+      "file": "packages/ui/src/components/WidgetVersion.tsx",
+      "export": "WidgetVersion",
+      "notes": "Unchanged footer."
+    },
+    "Button": {
+      "status": "exists",
+      "file": "packages/ui/src/components/Button.tsx",
+      "export": "Button",
+      "notes": "Primary, full width, label \"Get your free card\". The link (and promo code) is a placeholder to be supplied."
+    },
+    "SolidCardArt": {
+      "status": "new",
+      "proposedFile": "packages/ui/src/components/SolidCardArt.tsx",
+      "notes": "416x276 clipped block: radial green glow, Solid card image (card-core.png, 360 wide) and the Solid star on the card pattern centre (96px). Assets are in `assets/` next to this spec, ready to use: `assets/card-core.png` (350x254) and `assets/star-first-frame.webp` (448x448, first frame of the animation). Sources: https://app.solid.xyz/assets/images/rewards-tiers/v4/card-core.png?v=c9b7a214 and https://app.solid.xyz/assets/assets/animations/star-1.a255335e897b55485944331294f1453e.webp (animated, 8 MB, 422 frames). Use the still; do not ship the 8 MB animation. Permission to use both is confirmed by the requester (Hadar Rottenberg, 2026-12-24)."
+    },
+    "SolidCardStats": {
+      "status": "new",
+      "proposedFile": "packages/ui/src/components/SolidCardStats.tsx",
+      "notes": "Two-stat row on a dark green tint with a green hairline: \"3%\" Cashback and \"$0\" Card cost*. Figures confirmed by the requester (Core plan values). The asterisk footnote text is still a placeholder."
+    }
+  },
+  "icons": {
+    "note": "Glyph paths are not machine-readable from Penpot. The close x is two strokes (10,10 to 22,22 and 22,10 to 10,22) in a 32px circle; use the Icon.tsx close glyph if one exists."
+  },
+  "openQuestions": [
+    "Build scope: ADD the ad only. Do not change anything in the existing Claim screen (WidgetTabs, claim success card, WidgetVersion and spacing), even where the design frame looks different from the shipped claim. Those parts are context, not changes. Mount the ad between the claim success card and the CTA area. Same for the GoodWallet claim.",
+    "Build note, ad panel: the panel is drawn inline in the journey frame and is not a Penpot component. Suggested file packages/ui/src/components/SolidAdPanel.tsx composing SolidCardArt and SolidCardStats. It keeps literal brand colours (#050505 panel, #95F27F green, #E8C468 gold) in both themes; everything around it follows the Mode theme. Contents: Ad tag, close (x) button, gold eyebrow NEW YEAR SPECIAL, headline 50% off / your first year / of Prime or Ultra, offer chips, lockup, card art, stats.",
+    "Target repository: the design is for the Claim widget (GoodWidget, packages/ui) and the identical GoodWallet claim. The spec tooling only runs in GoodWidget (it needs packages/ui/src/presets.ts); GoodWallet has no packages/ui or docs/design-files.",
+    "Lockup and ad background art are placeholder crops from the reference ad; official GoodDollar x Solid art is still needed.",
+    "Placeholders: the CTA link and promo code, the \"Card cost*\" footnote, the fine print and terms text. Real values are needed before build.",
+    "CTA wording \"Get your free card\" against an offer for Prime or Ultra is unconfirmed.",
+    "The discounted prices from the plans options (Prime $149.50, Ultra $599.50) were an assumption and are not used in this frame.",
+    "Library text uses Avenir Next, which is not available in Penpot, and the code uses Inter. The design follows the library.",
+    "The library is named \"Goodwidget-DesignSystem\" in Penpot, while the kit says \"(copy)\".",
+    "Dark was left active. Neither Light nor Dark was visually checked (no render is possible from the agent); only the file structure was verified through the API."
+  ]
+}
