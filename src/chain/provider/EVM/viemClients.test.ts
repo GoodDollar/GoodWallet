@@ -114,7 +114,7 @@ beforeAll(() => {
       const { id, method, params } = await req.json()
       const data = method === "eth_call" ? params[0].data : undefined
       requests.push({ url: req.url, chainId, method, data })
-      const primary = req.url.includes(".primary.test")
+      const primary = new URL(req.url).hostname.endsWith(".primary.test")
       if (method === "alchemy_getTokenBalances") {
         return alchemyWorks
           ? Response.json({
@@ -186,6 +186,9 @@ beforeAll(() => {
           break
         case "eth_getBalance":
           result = "0x2a"
+          break
+        case "eth_getTransactionCount":
+          result = "0x5"
           break
         case "eth_estimateGas":
           result = "0x5208"
@@ -378,7 +381,9 @@ describe("curated EVM fallback", () => {
     ])
     const calls = requests.filter((r) => r.method === "eth_call")
     expect(calls.length).toBeGreaterThan(1)
-    expect(calls.some((r) => r.url.includes("122.rpc.thirdweb.com"))).toBe(true)
+    expect(
+      calls.some((r) => new URL(r.url).hostname === "122.rpc.thirdweb.com"),
+    ).toBe(true)
     expect(
       calls.some((r) =>
         r.data?.startsWith(
@@ -402,6 +407,43 @@ describe("curated EVM fallback", () => {
         url: new URL(getWalletRpcUrls(122)[0]).href,
       }),
     ])
+  })
+
+  it("pins pending nonces to the broadcast RPC but allows latest nonces to fail over", async () => {
+    const client = getViemClient(122)
+    await expect(
+      client.getTransactionCount({ address: account, blockTag: "pending" }),
+    ).rejects.toThrow()
+    expect(requests).toEqual([
+      expect.objectContaining({
+        method: "eth_getTransactionCount",
+        url: new URL(getWalletRpcUrls(122)[0]).href,
+      }),
+    ])
+    requests.length = 0
+    expect(
+      await client.getTransactionCount({
+        address: account,
+        blockTag: "latest",
+      }),
+    ).toBe(5)
+    expect(requests.map((r) => r.url)).toEqual(
+      getWalletRpcUrls(122)
+        .slice(0, 2)
+        .map((url) => new URL(url).href),
+    )
+  })
+
+  it("preserves an explicitly configured HTTP primary without public fallback and rejects malformed primaries", () => {
+    expect(resolveRpcUrls(122, "http://127.0.0.1:8545")).toEqual([
+      "http://127.0.0.1:8545",
+    ])
+    expect(() => resolveRpcUrls(122, "not an RPC")).toThrow(
+      "Invalid primary RPC",
+    )
+    expect(() => resolveRpcUrls(122, "https://user:pass@rpc.test")).toThrow(
+      "Invalid primary RPC",
+    )
   })
 
   it("preserves an explicit caller override rather than switching endpoints", async () => {

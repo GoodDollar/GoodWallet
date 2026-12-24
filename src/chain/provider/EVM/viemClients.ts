@@ -105,14 +105,25 @@ export function requestWalletRpc(
   chainId: number,
   request: WalletRpcRequest,
 ): Promise<unknown> {
-  if (READ_METHODS.has(request.method)) {
+  const primary = getWalletRpcUrls(chainId)[0]
+  // The pending nonce reflects the particular node's mempool. It must be
+  // read from the same RPC as the subsequent signed transaction broadcast.
+  const pendingNonce =
+    request.method === "eth_getTransactionCount" &&
+    Array.isArray(request.params) &&
+    request.params[1] === "pending"
+  if (
+    READ_METHODS.has(request.method) &&
+    !pendingNonce &&
+    new URL(primary).protocol !== "http:"
+  ) {
     return getFallbackRequest(chainId).then((send) => send(request))
   }
   let pinned = pinnedClients.get(chainId)
   if (!pinned) {
     pinned = createPublicClient({
       chain: getChain(chainId),
-      transport: http(getWalletRpcUrls(chainId)[0], { retryCount: 0 }),
+      transport: http(primary, { retryCount: 0 }),
     })
     pinnedClients.set(chainId, pinned)
   }

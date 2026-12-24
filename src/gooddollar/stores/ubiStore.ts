@@ -17,7 +17,7 @@ import { configureContracts } from "../config"
 import { getG$ContractAddress } from "../contracts/pool"
 import { type ChainId, GOODDOLLAR_NETS } from "../types"
 import { formatG$ } from "../utils"
-import { identityStore } from "./identityStore"
+import { type IdentityState, identityStore } from "./identityStore"
 import { getTx } from "./utils"
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24
@@ -113,26 +113,49 @@ const actions = {
   },
 }
 
-const inFlight = new Map<ChainId, { address: string }>()
+type ClaimInput = { address: string; identityKey: string }
+const inFlight = new Map<ChainId, ClaimInput>()
+const lastInput = new Map<ChainId, ClaimInput>()
+
+function claimIdentityKey(identity: IdentityState): string {
+  if (identity.isLoading) return "loading"
+  if (identity.isError) return "error"
+  if (!identity.isWhitelisted) return "not-whitelisted"
+  return `${identity.whitelistedRoot.toLowerCase()}:${identity.whitelistedOnChainOrDefault}`
+}
+
+function sameInput(a: ClaimInput | undefined, b: ClaimInput): boolean {
+  return a?.address === b.address && a.identityKey === b.identityKey
+}
+
 const retryAt = new Map<ChainId, number>()
 const RETRY_INTERVAL_MS = 30_000
 
 const refresh = async (chainId: ChainId, address: string | undefined) => {
   if (!address) {
     inFlight.delete(chainId)
+    lastInput.delete(chainId)
     retryAt.delete(chainId)
     actions.setError(chainId, "No address")
     return
   }
-  if (inFlight.get(chainId)?.address === address) return
-  const attempt = { address }
+  const identity = identityStore[chainId]
+  const attempt = { address, identityKey: claimIdentityKey(identity) }
+  if (sameInput(inFlight.get(chainId), attempt)) return
+  // An identity change for the same session invalidates the previous claim
+  // result immediately. Start a fresh read rather than suppressing it behind
+  // an in-flight request whose whitelist/root no longer applies.
+  if (!sameInput(lastInput.get(chainId), attempt)) {
+    claimUBIStore[chainId] = { status: "idle" }
+    lastInput.set(chainId, attempt)
+  }
   inFlight.set(chainId, attempt)
   const isCurrent = () =>
     inFlight.get(chainId) === attempt &&
-    sessionState.addresses?.get("EVM") === address
+    sessionState.addresses?.get("EVM") === address &&
+    claimIdentityKey(identityStore[chainId]) === attempt.identityKey
   retryAt.delete(chainId)
   try {
-    const identity = identityStore[chainId]
     if (identity.isLoading) {
       return
     }
@@ -246,6 +269,8 @@ export const refreshUbiStore = (chainId: ChainId | "all") => {
 subscribeKey(sessionState, "addresses", () => {
   for (const chainId of GOODDOLLAR_NETS) {
     claimUBIStore[chainId] = { status: "idle" }
+    inFlight.delete(chainId)
+    lastInput.delete(chainId)
     retryAt.delete(chainId)
   }
   refreshUbiStore("all")

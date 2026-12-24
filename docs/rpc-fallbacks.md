@@ -22,7 +22,10 @@ NEXT_PUBLIC_EVM_RPC_FALLBACKS='{"122":["https://122.rpc.thirdweb.com","https://f
 The keys are decimal EVM chain IDs. Entries are ordered HTTPS URLs; duplicates
 are removed, invalid/empty lists fall back to the curated defaults, and
 unrecognized chain IDs are ignored. The existing primary, if configured,
-is prepended. Do not put confidential credentials in any `NEXT_PUBLIC_*`
+is prepended. An explicitly configured plain HTTP primary (e.g. local
+development) is pinned to that URL for all reads and writes, without a
+public fallback; an invalid explicit primary fails clearly. Do not put
+confidential credentials in any `NEXT_PUBLIC_*`
 variable; these are exposed in the browser bundle. Restrict provider keys
 by origin where possible. Validate each configured endpoint against the
 correct chain ID and its Multicall3 contract before release.
@@ -86,7 +89,11 @@ still honored; operators should replace known unhealthy primaries.
   standard native/ERC-20 multicall path over the shared client.
 - Li.Fi's own read configuration gets the same RPC lists; proprietary
   transaction history/indexer APIs remain separate.
-- A signed transaction is sent only to the primary. No automatic resubmit
+- The installed Bridge widget takes the same ordered lists for its four public
+  clients. GoodReserve 0.1.10 exposes only a single XDC RPC URL; its internal
+  read client is not switched until a multi-RPC API is available.
+- A signed transaction is sent only to the primary. Pending nonce reads are
+  also pinned to that same RPC because they depend on its mempool. No automatic resubmit
   to another RPC on timeout/error; the primary must support writes. The
   same applies to node-local filters/subscriptions. Normal receipt reads
   can fail over. Local account, nonce logic and approvals are unchanged.

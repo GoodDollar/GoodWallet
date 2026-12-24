@@ -81,7 +81,8 @@ function httpsRpcUrl(value: unknown): string | undefined {
       !url.password &&
       !url.hash
     ) {
-      return candidate
+      // Core's transport allowlist tests the literal lowercase HTTPS prefix.
+      return candidate.replace(/^https:/i, "https:")
     }
   } catch {
     // Ignore invalid entries rather than making every chain unusable.
@@ -127,8 +128,29 @@ export function resolveRpcUrls(
 ): string[] {
   const chain = AVAILABLE_EVM_CHAINS.get(chainId)
   if (!chain) throw new Error(`Chain ID '${chainId}' is not supported`)
+  const explicitPrimary = primary?.trim()
+  // Preserve intentionally configured HTTP development/private RPCs without
+  // ever disclosing their accounts to public HTTPS fallbacks. The shared
+  // helper only accepts HTTPS; these single-node configurations are pinned.
+  if (explicitPrimary && !httpsRpcUrl(explicitPrimary)) {
+    try {
+      const url = new URL(explicitPrimary)
+      if (
+        url.protocol === "http:" &&
+        !url.username &&
+        !url.password &&
+        !url.hash &&
+        !explicitPrimary.includes("${")
+      ) {
+        return [explicitPrimary]
+      }
+    } catch {
+      // Report invalid configuration without exposing URL credentials.
+    }
+    throw new Error(`Invalid primary RPC configured for chain ${chainId}`)
+  }
   const candidates = [
-    primary,
+    explicitPrimary,
     ...(configuredFallbacks[chainId] ??
       DEFAULT_EVM_RPC_FALLBACKS[chainId] ??
       chain.rpcUrls.default.http),
