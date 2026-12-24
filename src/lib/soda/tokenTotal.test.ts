@@ -78,6 +78,17 @@ describe("computeTokenTotal", () => {
     }
   })
 
+  it("does not present the private balance as the total while the public amount is unknown", () => {
+    expect(
+      computeTokenTotal({
+        publicAmount: undefined,
+        priceUSD: "1",
+        privateBalance: 2_250_000n,
+        decimals: 6,
+      }),
+    ).toEqual({ amount: undefined, usdValue: undefined })
+  })
+
   it("keeps the public figures when the public amount is not a plain decimal", () => {
     expect(
       computeTokenTotal({
