@@ -195,6 +195,13 @@ export const getBitcoinProvider = (
         throw new Error("Failed to fetch unspent UTXOs")
       }
 
+      // Sort largest-first so tiny/dust UTXOs don't inflate fees ahead of sufficient inputs
+      unspentUtxos = [...unspentUtxos].sort((a, b) => {
+        const diff =
+          parseUnits(b.value.toString(), 8) - parseUnits(a.value.toString(), 8)
+        return diff > BigInt(0) ? 1 : diff < BigInt(0) ? -1 : 0
+      })
+
       //Add Inputs
       let totalValueSats = BigInt(0)
       for (const utxo of unspentUtxos) {
@@ -327,10 +334,12 @@ export const getBitcoinProvider = (
       }
 
       // If a public relay may already have accepted the tx, reconcile via status lookup
-      // and retain expectedTxId as pending rather than reporting a definite failure.
+      // and retain expectedTxId only when a relay reports a known status (true or false).
       if (!txid && publicAttempt.uncertain && expectedTxId) {
-        await fetchPublicTxConfirmed(family, expectedTxId)
-        txid = expectedTxId
+        const status = await fetchPublicTxConfirmed(family, expectedTxId)
+        if (status !== undefined) {
+          txid = expectedTxId
+        }
       }
 
       if (!txid) {

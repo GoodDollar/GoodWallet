@@ -62,7 +62,7 @@ const ParsedInstructionSchema = z.object({
 
 const InstructionSchema = z.object({
   programId: z.string().optional(),
-  parsed: ParsedInstructionSchema.optional(),
+  parsed: z.union([ParsedInstructionSchema, z.string()]).optional(),
 })
 
 const TransactionMessageSchema = z.object({
@@ -300,7 +300,9 @@ const findSolTransferInstruction = (
 ): Instruction | undefined => {
   return instructions.find(
     (ix) =>
-      ix.programId === SOLANA_NATIVE_ADDRESS && ix.parsed?.type === "transfer",
+      ix.programId === SOLANA_NATIVE_ADDRESS &&
+      typeof ix.parsed === "object" &&
+      ix.parsed?.type === "transfer",
   )
 }
 
@@ -312,6 +314,7 @@ const findSplTransferInstruction = (
     (ix) =>
       (ix.programId === TOKEN_PROGRAM_ADDRESS ||
         ix.programId === TOKEN_2022_PROGRAM_ADDRESS) &&
+      typeof ix.parsed === "object" &&
       (ix.parsed?.type === "transfer" ||
         ix.parsed?.type === "transferChecked") &&
       ix.parsed?.info?.mint === mint,
@@ -321,7 +324,10 @@ const findSplTransferInstruction = (
 const extractCounterparty = (
   instruction: Instruction | undefined,
 ): { source: string; destination: string } => {
-  const info = instruction?.parsed?.info
+  const info =
+    typeof instruction?.parsed === "object"
+      ? instruction.parsed?.info
+      : undefined
   return {
     source: info?.source ?? "",
     destination: info?.destination ?? "",

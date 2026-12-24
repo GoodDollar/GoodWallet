@@ -42,20 +42,6 @@ const logPublicFallback = (
   )
 }
 
-const fetchWithTimeout = async (
-  url: string,
-  init?: RequestInit,
-  timeoutMs = PUBLIC_READ_TIMEOUT_MS,
-): Promise<Response> => {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    return await fetch(url, { ...init, signal: controller.signal })
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 const readJsonWithTimeout = async (
   url: string,
   init?: RequestInit,
@@ -764,9 +750,8 @@ const broadcastEsploraTx = async (
   txHex: string,
   expectedTxId?: string,
 ): Promise<PublicBroadcastResult> => {
-  let receivedResponse = false
   try {
-    const res = await fetchWithTimeout(
+    const result = await readTextWithTimeout(
       `${baseUrl}/tx`,
       {
         method: "POST",
@@ -775,13 +760,12 @@ const broadcastEsploraTx = async (
       },
       PUBLIC_BROADCAST_TIMEOUT_MS,
     )
-    receivedResponse = true
-    if (!res.ok) {
-      logPublicFallback("broadcast", baseUrl, `HTTP ${res.status}`)
-      return { uncertain: res.status >= 500 }
+    if (!result.ok) {
+      logPublicFallback("broadcast", baseUrl, `HTTP ${result.status}`)
+      return { uncertain: (result.status ?? 0) >= 500 }
     }
 
-    const txid = (await res.text()).trim()
+    const txid = result.text.trim()
     if (
       HEX_REGEX.test(txid) &&
       (!expectedTxId || txid.toLowerCase() === expectedTxId.toLowerCase())
@@ -792,7 +776,7 @@ const broadcastEsploraTx = async (
     return { uncertain: true }
   } catch (error) {
     logPublicFallback("broadcast", baseUrl, error)
-    return { uncertain: true || receivedResponse }
+    return { uncertain: true }
   }
 }
 
@@ -801,9 +785,8 @@ const broadcastBlockCypherTx = async (
   txHex: string,
   expectedTxId?: string,
 ): Promise<PublicBroadcastResult> => {
-  let receivedResponse = false
   try {
-    const res = await fetchWithTimeout(
+    const result = await readJsonWithTimeout(
       `${baseUrl}/txs/push`,
       {
         method: "POST",
@@ -815,13 +798,12 @@ const broadcastBlockCypherTx = async (
       },
       PUBLIC_BROADCAST_TIMEOUT_MS,
     )
-    receivedResponse = true
-    if (!res.ok) {
-      logPublicFallback("broadcast", baseUrl, `HTTP ${res.status}`)
-      return { uncertain: res.status >= 500 }
+    if (!result.ok) {
+      logPublicFallback("broadcast", baseUrl, `HTTP ${result.status}`)
+      return { uncertain: (result.status ?? 0) >= 500 }
     }
 
-    const data = (await res.json()) as { tx?: { hash?: string } }
+    const data = result.data as { tx?: { hash?: string } }
     const txid = data.tx?.hash?.trim()
     if (
       txid &&
@@ -834,7 +816,7 @@ const broadcastBlockCypherTx = async (
     return { uncertain: true }
   } catch (error) {
     logPublicFallback("broadcast", baseUrl, error)
-    return { uncertain: true || receivedResponse }
+    return { uncertain: true }
   }
 }
 
