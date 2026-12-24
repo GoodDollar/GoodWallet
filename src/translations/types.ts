@@ -6,6 +6,13 @@ export type LoginTranslations = {
   google: string
   facebook: string
   pwdless: string
+  existingWallet: string
+  existingWalletCancelled: string
+  existingWalletFailed: string
+  existingWalletAccountChanged: string
+  existingWalletDisconnected: string
+  existingWalletRestoreFailed: string
+  evmOnlyNotice: string
   legalText: {
     preText: string
     terms: string
@@ -194,6 +201,7 @@ export type InstallAppTranslations = {
 }
 
 export type SendTranslations = {
+  submittedUnconfirmed: string
   amount: string
   availableFunds: string
   cancelBtnLabel: string

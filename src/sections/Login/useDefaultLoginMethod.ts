@@ -3,10 +3,28 @@
 import { useLocalStorageValue, useMountEffect } from "@react-hookz/web"
 
 import { config } from "@/config"
+import { isExistingWalletLoginEnabled } from "@/login/reown"
 
-const acceptableLoginMethods = Object.keys(config.enabledLoginOptions).map(
-  (key) => key.toLowerCase(),
-)
+// Only methods that are currently enabled may become the default, so a
+// `?login=` deep link to a disabled method cannot leave the login screen blank.
+const getAcceptableLoginMethods = () => {
+  const { google, facebook, pwless, testLogin } = config.enabledLoginOptions
+  const isEnabledByMethod: Record<string, boolean> = {
+    google,
+    facebook,
+    pwless,
+    existingwallet: isExistingWalletLoginEnabled(),
+    testlogin: !!(
+      testLogin.enabled &&
+      testLogin.masterSeed &&
+      testLogin.userName
+    ),
+  }
+  return Object.keys(isEnabledByMethod).filter(
+    (method) => isEnabledByMethod[method],
+  )
+}
+
 export const useDefaultLoginMethod = () => {
   const defaultLoginMethod = useLocalStorageValue<string>(
     "defaultLoginMethod",
@@ -30,7 +48,16 @@ export const useDefaultLoginMethod = () => {
     if (transformedValue === "master_seed") {
       transformedValue = "testlogin"
     }
-    if (transformedValue && acceptableLoginMethods.includes(transformedValue)) {
+    if (
+      transformedValue === "existing_wallet" ||
+      transformedValue === "existing-wallet"
+    ) {
+      transformedValue = "existingwallet"
+    }
+    if (
+      transformedValue &&
+      getAcceptableLoginMethods().includes(transformedValue)
+    ) {
       defaultLoginMethod.set(transformedValue)
     }
   }

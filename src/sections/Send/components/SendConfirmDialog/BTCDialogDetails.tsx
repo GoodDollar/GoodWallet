@@ -65,7 +65,8 @@ export const BTCDialogDetails = ({
           const signers = sessionSnap.signer
           const signer = signers[chainProvider.family]
           if (!signer) {
-            throw new Error("Signer not found")
+            // e.g. connected EVM-only wallets; leave the form invalid.
+            return
           }
 
           const amountSats = parseUnits(amountInCrypto, selectedToken.decimals)
@@ -91,22 +92,26 @@ export const BTCDialogDetails = ({
                 )
               setTotalFee(bytesRequired * feePerByteSats)
 
+              const accountToken = activityHistoryStore.getCurrentAccountToken()
               const signAndBroadcast = () =>
                 signer
                   .signPsbt(psbt)
                   .then(chainProvider.broadcastTransaction)
                   .then((txId) =>
-                    addPropagatingTx({
-                      hash: txId,
-                      chainId: selectedToken.chainId,
-                      method: "Sent",
-                      from: signer.address,
-                      to: toAddress,
-                      tokenAddress: selectedToken.address,
-                      amount: amountInCrypto,
-                      timestamp: new Date().getTime() / 1000,
-                      txDirection: TxDirection.OUTGOING,
-                    }),
+                    addPropagatingTx(
+                      {
+                        hash: txId,
+                        chainId: selectedToken.chainId,
+                        method: "Sent",
+                        from: signer.address,
+                        to: toAddress,
+                        tokenAddress: selectedToken.address,
+                        amount: amountInCrypto,
+                        timestamp: new Date().getTime() / 1000,
+                        txDirection: TxDirection.OUTGOING,
+                      },
+                      accountToken,
+                    ),
                   )
               setSubmitTransaction(signAndBroadcast)
               setIsValid(true)

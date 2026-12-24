@@ -57,7 +57,8 @@ export const SVMDialogDetails = ({
           const signers = sessionSnap.signer
           const signer = signers[chainProvider.family]
           if (!signer) {
-            throw new Error("Signer not found")
+            // e.g. connected EVM-only wallets; leave the form invalid.
+            return
           }
 
           const createTransaction = async () => {
@@ -111,6 +112,7 @@ export const SVMDialogDetails = ({
             const computeUnits = await chainProvider.getComputeUnits(tx)
             setComputeUnits(computeUnits)
 
+            const accountToken = activityHistoryStore.getCurrentAccountToken()
             const signAndBroadcastTransaction = async () => {
               const [signatures] = await signer.signTransactions([tx])
               const signedTx = Object.freeze({
@@ -121,17 +123,20 @@ export const SVMDialogDetails = ({
               const signature =
                 await chainProvider.broadcastTransaction(signedTx)
 
-              addPropagatingTx({
-                hash: signature,
-                chainId: selectedToken.chainId,
-                method: "Sent",
-                from: signer.address,
-                to: toAddress,
-                tokenAddress: selectedToken.address,
-                amount: amountInCrypto,
-                timestamp: Date.now() / 1000,
-                txDirection: TxDirection.OUTGOING,
-              })
+              addPropagatingTx(
+                {
+                  hash: signature,
+                  chainId: selectedToken.chainId,
+                  method: "Sent",
+                  from: signer.address,
+                  to: toAddress,
+                  tokenAddress: selectedToken.address,
+                  amount: amountInCrypto,
+                  timestamp: Date.now() / 1000,
+                  txDirection: TxDirection.OUTGOING,
+                },
+                accountToken,
+              )
             }
             setIsValid(true)
             setSubmitTransaction(signAndBroadcastTransaction)

@@ -13,7 +13,7 @@ import {
 import type { SDKClient, SDKProvider } from "@lifi/sdk"
 import { proxy, ref } from "valtio"
 import { subscribeKey } from "valtio/utils"
-import { createWalletClient, http } from "viem"
+import { createWalletClient, custom, type Hex, http } from "viem"
 import {
   base,
   bsc,
@@ -27,7 +27,8 @@ import {
 
 import { config } from "@/config"
 import { sessionState } from "@/login/context/SessionContext/storage"
-import type { ISigner } from "@/login/types"
+import { getReownEip1193Provider } from "@/login/reown"
+import type { EVMSigner, ISignerSession } from "@/login/types"
 
 import { bitcoinAdapter } from "./adapters/bitcoinWalletAdapter"
 import { createSolanaWallet } from "./adapters/solanaWalletAdapter"
@@ -65,13 +66,67 @@ const getLifiRpcUrls = () => {
   return rpcUrls
 }
 
-const initializeLifi = async (signer: ISigner | undefined) => {
-  if (!signer) {
-    lifiState.isInitialized = false
-    lifiState.client = null
-    lifiState.error = null
-    return
+// External wallets sign and broadcast through their own provider.
+const getExternalWalletClient = async (signer: EVMSigner, chainId?: number) => {
+  const assertSessionActive = () => {
+    if (sessionState.session?.signer.EVM !== signer) {
+      throw new Error("Session changed during swap execution")
+    }
   }
+  const { provider, chainId: activeChainId } = await getReownEip1193Provider(
+    signer.address,
+    chainId,
+    assertSessionActive,
+    (id, args) =>
+      http(config.rpcUrls[id])({
+        chain: chains.find((chain) => chain.id === id),
+      }).request(args),
+  )
+  return createWalletClient({
+    account: signer.address as Hex,
+    chain: chains.find((chain) => chain.id === activeChainId),
+    transport: custom(provider, { retryCount: 0 }),
+  })
+}
+
+const getEvmProviderOptions = (signer: EVMSigner) => {
+  if (signer.submitTransaction) {
+    return {
+      getWalletClient: () => getExternalWalletClient(signer),
+      switchChain: (chainId: number) =>
+        getExternalWalletClient(signer, chainId),
+    }
+  }
+
+  const account = getViemAccount(signer)
+  const walletClient = createWalletClient({
+    account,
+    chain: mainnet,
+    transport: http(config.rpcUrls[mainnet.id]),
+  })
+  return {
+    getWalletClient: async () => walletClient,
+    switchChain: async (chainId: number) =>
+      createWalletClient({
+        account,
+        chain: chains.find((chain) => chain.id == chainId),
+        transport: http(config.rpcUrls[chainId]),
+      }),
+  }
+}
+
+let initialization = 0
+const initializeLifi = async (session: ISignerSession | null) => {
+  const generation = ++initialization
+  const isCurrent = () =>
+    generation === initialization && sessionState.session === session
+
+  lifiState.isInitialized = false
+  lifiState.client = null
+  lifiState.error = null
+  if (!session) return
+
+  const { signer } = session
   try {
     // Dynamically import LiFi SDK to reduce initial bundle size
     const [
@@ -85,24 +140,10 @@ const initializeLifi = async (signer: ISigner | undefined) => {
       import("@lifi/sdk-provider-solana"),
       import("@lifi/sdk-provider-bitcoin"),
     ])
-
-    const account = getViemAccount(signer.EVM)
-    const walletClient = createWalletClient({
-      account,
-      chain: mainnet,
-      transport: http(config.rpcUrls[mainnet.id]),
-    })
+    if (!isCurrent()) return
 
     const providers: SDKProvider[] = [
-      EthereumProvider({
-        getWalletClient: async () => walletClient,
-        switchChain: async (chainId) =>
-          createWalletClient({
-            account,
-            chain: chains.find((chain) => chain.id == chainId),
-            transport: http(config.rpcUrls[chainId]),
-          }),
-      }),
+      EthereumProvider(getEvmProviderOptions(signer.EVM)),
     ]
     if (signer.SOLANA) {
       const wallet = createSolanaWallet(signer.SOLANA)
@@ -131,8 +172,10 @@ const initializeLifi = async (signer: ISigner | undefined) => {
         try {
           await connector.connect()
         } catch (error) {
+          if (!isCurrent()) return
           console.error("Failed to connect Bitcoin connector:", error)
         }
+        if (!isCurrent()) return
       }
 
       providers.push(
@@ -150,6 +193,7 @@ const initializeLifi = async (signer: ISigner | undefined) => {
       rpcUrls: getLifiRpcUrls(),
       providers,
     })
+    if (!isCurrent()) return
 
     // ref() prevents valtio from proxying the client (which would break
     // identity checks and mutation of internal SDK state).
@@ -157,6 +201,7 @@ const initializeLifi = async (signer: ISigner | undefined) => {
     lifiState.isInitialized = true
     lifiState.error = null
   } catch (error) {
+    if (!isCurrent()) return
     lifiState.client = null
     lifiState.isInitialized = false
     lifiState.error = error instanceof Error ? error.message : "Unknown error"
@@ -164,7 +209,5 @@ const initializeLifi = async (signer: ISigner | undefined) => {
   }
 }
 
-initializeLifi(sessionState.session?.signer)
-subscribeKey(sessionState, "session", (session) =>
-  initializeLifi(session?.signer),
-)
+initializeLifi(sessionState.session)
+subscribeKey(sessionState, "session", initializeLifi, true)
