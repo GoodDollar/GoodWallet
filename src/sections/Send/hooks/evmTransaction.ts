@@ -43,7 +43,11 @@ export const DEFAULT_NATIVE_GAS_LIMIT = BigInt(21_000)
 
 /**
  * The Bubble plan for the current private send: auto-shield deficit, approval need and per-step gas.
- * `undefined` when the send is not private.
+ * `undefined` when the send is not private, and until a plan for the current account, token and lock state is in.
+ *
+ * SWR keeps the previous plan while an edited amount or recipient is re-planned, so the fee preview does not flicker
+ * on every keystroke; callers compare `plan.amount` before they rely on it. A plan made for another token, account
+ * or lock state is never handed out, even for the same amount: its deficit, approval and fees belong to that one.
  */
 export const usePrivateSendPlan = () => {
   const { toAddress } = useFormSnapshot()
@@ -51,21 +55,30 @@ export const usePrivateSendPlan = () => {
   const { isPrivateActive, bubbleToken, soda } = usePrivateSendState()
   const keysVersion = useBubbleKeysVersion()
   const client = soda.client
-
-  return useSWR<PrivateSendPlan>(
+  const scope =
     isPrivateActive && bubbleToken && client
+      ? `${client.account}:${bubbleToken.confidential}:${keysVersion}`
+      : undefined
+
+  const { data } = useSWR<{ plan: PrivateSendPlan; scope: string }>(
+    scope
       ? [
           "privateSendPlan",
-          client.account,
-          bubbleToken.confidential,
+          scope,
           toAddress ?? "",
           (amountUnits ?? 0n).toString(),
-          keysVersion,
         ]
       : null,
-    () => {
-      if (!client || !bubbleToken) throw new Error("Bubble is not available")
-      return client.planPrivateSend(bubbleToken, toAddress, amountUnits ?? 0n)
+    async () => {
+      if (!client || !bubbleToken || !scope) {
+        throw new Error("Bubble is not available")
+      }
+      const plan = await client.planPrivateSend(
+        bubbleToken,
+        toAddress,
+        amountUnits ?? 0n,
+      )
+      return { plan, scope }
     },
     {
       keepPreviousData: true,
@@ -73,6 +86,7 @@ export const usePrivateSendPlan = () => {
       refreshInterval: 30_000,
     },
   )
+  return { data: data && data.scope === scope ? data.plan : undefined }
 }
 
 const useBroadcastRequest = () => {

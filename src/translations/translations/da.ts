@@ -397,6 +397,8 @@ const da: TypedTranslations = {
         "En anden transaktion fra din wallet erstattede denne, før den blev bekræftet, så intet blev sendt. Prøv igen for at sende det.",
       mismatchError:
         "Den bekræftede transaktion kunne ikke genkendes som denne private overførsel, så den vises ikke som sendt. Tjek den i explorer, før du sender igen.",
+      unsettledError:
+        "Vi kunne ikke bekræfte, om denne transaktion gik igennem, så der blev ikke sendt noget nyt. Tjek den i explorer, før du sender igen.",
       retry: "Prøv igen",
       // Trin 4: Kvittering
       sentPrivately: "Sendt privat",

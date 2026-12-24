@@ -118,7 +118,12 @@ export const privateSendErrorMessage = (
   if (error instanceof ConfidentialTransferMismatchError) {
     return privateSend.mismatchError
   }
-  return toFriendlyTxError(error, txErrors, nativeSymbol).message
+  const { kind, message } = toFriendlyTxError(error, txErrors, nativeSymbol)
+  // A transaction that could not be settled, with no better-known cause (network, gas): say so, not "try again".
+  if (error instanceof BroadcastOutcomeUnknownError && kind === "unknown") {
+    return privateSend.unsettledError
+  }
+  return message
 }
 
 /**
@@ -131,10 +136,13 @@ export const privateSendErrorMessage = (
  * transfer, and says so when its amount could not be read back. A transfer that was replaced, reverted or moved
  * nothing is an error, and the Activity row recorded for it at broadcast is removed.
  *
- * Retry never signs over a transaction whose fate is open. A transfer whose broadcast outcome is unknown is looked up
- * first and only sent again when the node does not know it; an approval or shield left unconfirmed by the failed run
- * is settled before the balances are read again, so the same deficit is not shielded twice. Such a hash is looked up
- * on every Retry until it is adopted, superseded by a newer transaction of the same step, or done.
+ * Retry never signs over a transaction whose fate is open: not a transfer whose broadcast outcome is unknown, and not
+ * an approval or shield the failed run left unconfirmed. "Not known" from the node is no proof that a transaction was
+ * rejected (a load-balanced RPC can answer from a backend that has not seen it), so such a step is never signed a
+ * second time on that answer: `client.ensureBroadcast` hands the node the same signed bytes again (same nonce, so
+ * the call can run at most once) and Retry waits for that hash. A step is signed again only once its transaction is
+ * final and void: reverted, replaced, or moved nothing. While that cannot be established the hash is kept and Retry
+ * settles it again; Back leaves the flow (see `resetPrivateFlow`).
  *
  * A run that outlives its session (logout or account switch, see `abandonPrivateFlow`) keeps no hold on the app: it
  * stops writing to `privateFlow`, the Activity list and analytics. It still corrects the entry it stored for its own
@@ -212,18 +220,16 @@ export const usePrivateSendRunner = () => {
 
         const unconfirmedHash = privateFlow.unconfirmedTransferHash
         if (!broadcastHash && unconfirmedHash) {
-          // The last attempt signed a transfer whose broadcast outcome is unknown. Sign another one only when the
-          // node does not know it; a failed lookup rejects and keeps the hash for the next Retry. "Not known" is not
-          // final on a load-balanced RPC, so the hash is kept until it is adopted here or a newer transfer replaces
-          // it: a Retry that fails before that looks it up again.
-          const known = await client.isTransactionKnown(unconfirmedHash)
+          // The last attempt signed a transfer whose broadcast outcome is unknown. It is never signed a second
+          // time: the node gets the same signed bytes again if it does not know them, and this run waits for that
+          // hash. A rejection (it could not be settled) keeps the hash for the next Retry.
+          onPhase({ kind: "confidentialTransfer", status: "confirming" })
+          await client.ensureBroadcast(unconfirmedHash)
           if (!isLive()) return
-          if (known) {
-            privateFlow.unconfirmedTransferHash = undefined
-            broadcastHash = unconfirmedHash
-            privateFlow.hashes.confidentialTransfer = unconfirmedHash
-            addPropagatingTx(activityRow(unconfirmedHash))
-          }
+          privateFlow.unconfirmedTransferHash = undefined
+          broadcastHash = unconfirmedHash
+          privateFlow.hashes.confidentialTransfer = unconfirmedHash
+          addPropagatingTx(activityRow(unconfirmedHash))
         }
 
         if (!broadcastHash) {
@@ -232,10 +238,10 @@ export const usePrivateSendRunner = () => {
           for (const kind of unsettledKinds) {
             const hash = privateFlow.hashes[kind]
             if (!hash) continue
-            // Never reached the node, or dropped: the client sends this step again if it is still needed. The hash
-            // is kept until then ("not known" is not final), so a Retry that fails first looks it up again.
-            if (!(await client.isTransactionKnown(hash))) continue
+            // With the node (handed over again if it did not know the bytes) or this run stops here: the step is
+            // not signed again while its first transaction can still be mined.
             onPhase({ kind, status: "confirming", hash })
+            await client.ensureBroadcast(hash)
             try {
               const { receipt, fee } = await client.confirmTransaction(hash)
               onPhase({
@@ -294,8 +300,6 @@ export const usePrivateSendRunner = () => {
           confirmation = sent.trxMinedPromise
           if (isLive()) {
             broadcastHash = sent.hash
-            // A newer transfer is live: the one left in doubt is superseded.
-            privateFlow.unconfirmedTransferHash = undefined
             // Retry must find the hash even if the client reported no phase for it: it decides whether Retry waits
             // for this transfer or signs a new one.
             privateFlow.hashes.confidentialTransfer = sent.hash

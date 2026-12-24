@@ -542,6 +542,8 @@ export type PrivateSendTranslations = PrivateSendStepCopy & {
   replacedError: string
   /** The confirmed transaction could not be recognised as this transfer. */
   mismatchError: string
+  /** A signed transaction could not be shown to be live or void, so the step was not signed again. */
+  unsettledError: string
   retry: string
   // Step 4: Receipt
   sentPrivately: string
