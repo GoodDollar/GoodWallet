@@ -19,7 +19,7 @@ type RpcRequest = (request: WalletRpcRequest) => Promise<unknown>
 
 const clients = new Map<string, PublicClient>()
 const fallbackClients = new Map<number, Promise<RpcRequest>>()
-const pinnedClients = new Map<number, PublicClient>()
+const pinnedClients = new Map<string, PublicClient>()
 
 function getChain(chainId: number) {
   const chain = AVAILABLE_EVM_CHAINS.get(chainId)
@@ -113,13 +113,17 @@ export function requestWalletRpc(
   ) {
     return getFallbackRequest(chainId).then((send) => send(request))
   }
-  let pinned = pinnedClients.get(chainId)
+  const isNonceRead = request.method === "eth_getTransactionCount"
+  const pinnedKey = `${chainId}:${isNonceRead ? "nonce" : "other"}`
+  let pinned = pinnedClients.get(pinnedKey)
   if (!pinned) {
     pinned = createPublicClient({
       chain: getChain(chainId),
-      transport: http(primary, { retryCount: 0 }),
+      // A nonce read is safe to retry once on the same node. Never reuse
+      // this transport for writes or node-local filters.
+      transport: http(primary, { retryCount: isNonceRead ? 1 : 0 }),
     })
-    pinnedClients.set(chainId, pinned)
+    pinnedClients.set(pinnedKey, pinned)
   }
   return (pinned.request as RpcRequest)(request)
 }

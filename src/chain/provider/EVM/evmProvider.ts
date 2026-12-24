@@ -70,7 +70,11 @@ export const getEVMProvider = (): EVMProvider => {
         )
         const nativeToken = tokensOfChain.native
         const [alchemyAmounts, nativeBalanceWei] = await Promise.all([
-          alchemy.getTokenBalances(rpc, address),
+          alchemy.getTokenBalances(
+            rpc,
+            address,
+            new Set([...tokensOfChain.keys()].map((key) => key.toLowerCase())),
+          ),
           nativeToken
             ? getViemClient(chainId).getBalance({ address: address as Address })
             : Promise.resolve(BigInt(0)),

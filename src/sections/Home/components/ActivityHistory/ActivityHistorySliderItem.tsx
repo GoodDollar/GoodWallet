@@ -1,9 +1,15 @@
 import type React from "react"
+import useSWR from "swr"
 import useSWRImmutable from "swr/immutable"
 import { Button } from "ui"
 
 import { formatUnits } from "ethers-utils"
-import { AVAILABLE_CHAINS, toExplorerUrl } from "@/chain/chains"
+import { BASE_CHAIN_ID, OPTIMISM_CHAIN_ID } from "@/chain/chain-ids"
+import {
+  AVAILABLE_CHAINS,
+  AVAILABLE_EVM_CHAINS,
+  toExplorerUrl,
+} from "@/chain/chains"
 import { getTransactionGasFee } from "@/chain/provider/EVM/viemClients"
 import { getChainProvider } from "@/chain/provider/provider"
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
@@ -27,9 +33,19 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
   const selectedCurrency = useSelectedCurrency()
 
   // Fetch actual gas fee using the transaction hash and chainId only if sliderItem.gas is not provided.
-  const { data: fetchedGas } = useSWRImmutable(
-    sliderItem.gas != null ? null : [sliderItem.txHash, sliderItem.chainId],
+  const { data: fetchedGas } = useSWR(
+    sliderItem.gas != null || !AVAILABLE_EVM_CHAINS.has(sliderItem.chainId)
+      ? null
+      : ([sliderItem.txHash, sliderItem.chainId] as [string, number]),
     getTransactionGasFee,
+    {
+      // Pending/pruned receipts or transient RPC failures can return null.
+      // Recheck when reopened/refocused/reconnected, not on a polling loop.
+      refreshInterval: 0,
+      dedupingInterval: 30_000,
+      focusThrottleInterval: 30_000,
+      shouldRetryOnError: false,
+    },
   )
 
   // If sliderItem.gas exists, use it; otherwise convert the receipt fee using native token decimals.
@@ -87,7 +103,16 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
         </div>
       </SliderRow>
       {displayedGasFee ? (
-        <SliderRow label="Gas fee">
+        <SliderRow
+          label={
+            // Indexed gas and RPC receipt execution amounts do not consistently
+            // include OP Stack L1 data/operator fees.
+            sliderItem.chainId === BASE_CHAIN_ID ||
+            sliderItem.chainId === OPTIMISM_CHAIN_ID
+              ? "Execution gas fee"
+              : "Gas fee"
+          }
+        >
           <div className="font-semibold" translate="no">
             <TwoElementStacked
               el1={formatTokenAmount(

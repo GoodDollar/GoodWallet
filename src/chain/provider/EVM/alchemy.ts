@@ -18,6 +18,7 @@ type Address = string
 export async function getTokenBalances(
   rpcUrl: string,
   address: string,
+  trackedTokens: ReadonlySet<string>,
 ): Promise<Map<Address, string>> {
   // On proprietary-method failure, the caller has a standard multicall path.
   // A single bounded request is preferable to retrying the same endpoint for
@@ -41,6 +42,7 @@ export async function getTokenBalances(
 
   const balances = new NormalizedAddressMap<Address, string>("EVM")
   for (const balance of parsed.data.result.tokenBalances) {
+    if (!trackedTokens.has(balance.contractAddress.toLowerCase())) continue
     if (balance.error || balance.tokenBalance == null) {
       throw new Error("Incomplete Alchemy token balance response")
     }

@@ -56,6 +56,8 @@ const requests: {
 let failure: "nethermind" | "drpc" | "ok" | "revert" | "all" = "nethermind"
 let omitResult = false
 let alchemyWorks = false
+let alchemyTrackedError = false
+let nonceFailsOnce = false
 let receiptMissing = false
 
 function mockEthCall(data: string): string {
@@ -127,7 +129,15 @@ beforeAll(() => {
               id,
               result: {
                 tokenBalances: [
-                  { contractAddress: token, tokenBalance: "0x3039" },
+                  {
+                    contractAddress: token,
+                    tokenBalance: alchemyTrackedError ? null : "0x3039",
+                  },
+                  {
+                    contractAddress: failingToken,
+                    tokenBalance: null,
+                    error: "Untracked token failed",
+                  },
                 ],
               },
             })
@@ -155,6 +165,14 @@ beforeAll(() => {
           jsonrpc: "2.0",
           id,
           error: { code: 3, message: "execution reverted", data: "0xdeadbeef" },
+        })
+      }
+      if (nonceFailsOnce && method === "eth_getTransactionCount") {
+        nonceFailsOnce = false
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32603, message: "Transient nonce RPC error" },
         })
       }
       if ((primary && failure === "nethermind") || failure === "all") {
@@ -227,6 +245,8 @@ beforeEach(() => {
   omitResult = false
   receiptMissing = false
   alchemyWorks = false
+  alchemyTrackedError = false
+  nonceFailsOnce = false
 })
 
 describe("curated EVM fallback", () => {
@@ -364,6 +384,16 @@ describe("curated EVM fallback", () => {
       expect(Number(optimized.get(token)?.toString())).toBe(123.45)
       expect(requests.some((r) => r.method === "eth_getBalance")).toBe(true)
       expect(requests.some((r) => r.method === "eth_call")).toBe(false)
+      // A tracked error still triggers the standard fallback.
+      alchemyTrackedError = true
+      requests.length = 0
+      const trackedFailure = await getChainProvider(1).getAmounts(
+        1,
+        tokens,
+        account,
+      )
+      expect(Number(trackedFailure.get(token)?.toString())).toBe(123.45)
+      expect(requests.some((r) => r.method === "eth_call")).toBe(true)
     } finally {
       config.rpcUrls[1] = original
     }
@@ -431,19 +461,32 @@ describe("curated EVM fallback", () => {
     ])
   })
 
-  it("pins latest and pending nonces to the broadcast RPC", async () => {
+  it("pins latest and pending nonces to the broadcast RPC with a single safe retry", async () => {
     const client = getViemClient(122)
     for (const blockTag of ["latest", "pending"] as const) {
       requests.length = 0
       await expect(
         client.getTransactionCount({ address: account, blockTag }),
       ).rejects.toThrow()
-      expect(requests).toEqual([
-        expect.objectContaining({
-          method: "eth_getTransactionCount",
-          url: new URL(getWalletRpcUrls(122)[0]).href,
-        }),
-      ])
+      expect(requests).toHaveLength(2)
+      expect(
+        requests.every(
+          (r) =>
+            r.method === "eth_getTransactionCount" &&
+            r.url === new URL(getWalletRpcUrls(122)[0]).href,
+        ),
+      ).toBe(true)
+      requests.length = 0
+      failure = "ok"
+      nonceFailsOnce = true
+      expect(
+        await client.getTransactionCount({ address: account, blockTag }),
+      ).toBe(5)
+      expect(requests).toHaveLength(2)
+      expect(
+        requests.every((r) => r.url === new URL(getWalletRpcUrls(122)[0]).href),
+      ).toBe(true)
+      failure = "nethermind"
     }
   })
 

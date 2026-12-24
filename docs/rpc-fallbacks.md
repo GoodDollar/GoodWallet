@@ -93,7 +93,7 @@ still honored; operators should replace known unhealthy primaries.
   clients. GoodReserve 0.1.10 exposes only a single XDC RPC URL; its internal
   read client is not switched until a multi-RPC API is available.
 - A signed transaction is sent only to the primary. Both latest and pending nonce reads are
-  pinned to that same RPC to keep replacement decisions consistent. No automatic resubmit
+  pinned to that same RPC to keep replacement decisions consistent; a transient nonce read can retry once on that node. No automatic resubmit
   to another RPC on timeout/error; the primary must support writes. The
   same applies to node-local filters/subscriptions. Normal receipt reads
   can fail over. Local account, nonce logic and approvals are unchanged.
@@ -105,3 +105,8 @@ still honored; operators should replace known unhealthy primaries.
   response-header wait, not the full response body. A server sending headers
   and stalling the body can delay failover; address this upstream in the
   core helper/viem rather than introduce a second wallet fallback transport.
+
+- Transaction history displays execution gas costs for Base and Optimism,
+  labeled as such because the available indexer and receipt fields do not
+  consistently include L1 data and operator fees. Missing receipts can be
+  rechecked on reopening, focus or reconnect; no background polling.
