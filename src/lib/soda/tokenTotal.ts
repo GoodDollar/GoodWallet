@@ -39,8 +39,8 @@ const toFiniteNumber = (value: number | string | undefined) => {
 
 /**
  * Total balance of a wallet token whose Bubble private balance is known: public + private, with its USD value.
- * Falls back to the public figures when the private balance is unknown, zero, or the public amount is unparsable,
- * so a wrong total is never shown.
+ * Falls back to the public figures when the private balance is unknown, zero, or the public amount is missing or
+ * unparsable, so a wrong total is never shown.
  */
 export const computeTokenTotal = ({
   publicAmount,
@@ -51,8 +51,10 @@ export const computeTokenTotal = ({
 }: TokenTotalInput): TokenTotal => {
   const publicOnly = { amount: publicAmount, usdValue: publicUsdValue }
   if (privateBalance == null || privateBalance <= 0n) return publicOnly
+  // Not loaded yet is unknown, not zero: a token held only privately passes "0" explicitly.
+  if (publicAmount === undefined) return publicOnly
 
-  const publicUnits = toUnits(publicAmount ?? "0", decimals)
+  const publicUnits = toUnits(publicAmount, decimals)
   if (publicUnits === undefined) return publicOnly
 
   const amount = formatUnits(publicUnits + privateBalance, decimals)
