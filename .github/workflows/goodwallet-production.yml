@@ -1,9 +1,6 @@
 name: Production branch checks and release deployment
 
 on:
-  push:
-    branches:
-      - production
   workflow_dispatch:
 
 jobs:
@@ -18,7 +15,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: production
+          ref: ${{ github.sha }}
 
       - name: Install Node.js
         uses: actions/setup-node@v4
@@ -69,7 +66,7 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        run: npx --yes vercel@latest deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+        run: npx --yes vercel@latest deploy --prebuilt --prod --skip-domain --token="$VERCEL_TOKEN"
 
       - name: Upload Playwright screenshots and failure artifacts
         if: always()

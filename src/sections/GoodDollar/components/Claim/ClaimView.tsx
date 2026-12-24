@@ -18,7 +18,7 @@ import { getG$ContractAddress } from "gooddollar/contracts/pool"
 import { useTranslation } from "translations"
 import { AnalyticsEventTypes } from "@/analytics/types"
 import { useAnalytics } from "@/analytics/useAnalytics"
-import { CELO_CHAIN_ID } from "@/chain/chain-ids"
+import { CELO_CHAIN_ID, XDC_CHAIN_ID } from "@/chain/chain-ids"
 import { getChainName } from "@/chain/chains"
 import { setBottomSheetProps } from "@/components/Snippet/BottomSheet/bottomSheetStore"
 import { LoadingSpinner } from "@/components/Snippet/LoadingSpinner"
@@ -135,14 +135,14 @@ function ClaimViewContent() {
 
   const claims = useSnapshot(claimUBIStore)
   const identities = useSnapshot(identityStore)
-  const collectInviteRewards =
-    useSnapshot(collectBountyStore)[invitedChainId].state
+  const collectBountySnap = useSnapshot(collectBountyStore)
+  const collectInviteRewards = collectBountySnap[invitedChainId].state
   const oneTimeReward = useSnapshot(oneTimeRewardStore)[CELO_CHAIN_ID]
 
   useEffect(() => {
     const refreshClaimPageStores = () => {
-      refreshIdentityStore()
-      refreshUbiStore("all")
+      refreshIdentityStore(false)
+      refreshUbiStore("all", false)
       refreshInviteStore()
     }
     refreshClaimPageStores()
@@ -255,23 +255,26 @@ function ClaimViewContent() {
       })
     }
 
-    if (!collectInviteRewards.isLoading && collectInviteRewards.canCollect) {
-      eligibleClaims.push({
-        chainId: invitedChainId,
-        amount: collectInviteRewards.amount,
-        gasLimit: collectInviteRewards.gasLimit,
-        claim: async () => {
-          const res = await submitRequest(
-            invitedChainId,
-            collectInviteRewards.gasLimit,
-            collectInviteRewards.collectRequest,
-          )
-          refreshInviteStore()
-          refreshOneTimeRewardStore(CELO_CHAIN_ID, evmAddress)
-          return res
-        },
-        type: "invite",
-      })
+    for (const chainId of [CELO_CHAIN_ID, XDC_CHAIN_ID] as const) {
+      const bounty = collectBountySnap[chainId].state
+      if (!bounty.isLoading && bounty.canCollect) {
+        eligibleClaims.push({
+          chainId,
+          amount: bounty.amount,
+          gasLimit: bounty.gasLimit,
+          claim: async () => {
+            const res = await submitRequest(
+              chainId,
+              bounty.gasLimit,
+              bounty.collectRequest,
+            )
+            refreshInviteStore()
+            refreshOneTimeRewardStore(CELO_CHAIN_ID, evmAddress)
+            return res
+          },
+          type: "invite",
+        })
+      }
     }
     if (!collectInviteRewards.isLoading && collectInviteRewards.canJoin) {
       eligibleClaims.push({
@@ -296,6 +299,7 @@ function ClaimViewContent() {
     evmAddress,
     claims,
     oneTimeReward,
+    collectBountySnap,
     collectInviteRewards,
     submitRequest,
     invitedChainId,
