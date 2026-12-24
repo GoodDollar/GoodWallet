@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   publicClient: {
     readContract: vi.fn(),
     waitForTransactionReceipt: vi.fn(),
+    sendRawTransaction: vi.fn(),
     getTransaction: vi.fn(),
     getTransactionCount: vi.fn(),
     getContractEvents: vi.fn(),
@@ -259,6 +260,7 @@ beforeEach(() => {
       }
     })
   pc.getTransaction.mockReset().mockResolvedValue({ nonce: 5 })
+  pc.sendRawTransaction.mockReset()
   pc.getTransactionCount.mockReset().mockResolvedValue(6)
   mocks.ethersProvider.getTransactionCount.mockReset().mockResolvedValue(6)
   pc.getContractEvents.mockReset().mockResolvedValue([])
@@ -2201,5 +2203,360 @@ describe("broadcast recovery", () => {
     await expect(client.isTransactionKnown(hash)).rejects.toThrow(
       "HTTP request failed",
     )
+  })
+})
+
+// --- Signing sendTx: the default fake never asks the signer, these tests need the signed bytes ----------------
+
+const NOT_FOUND = () =>
+  Object.assign(new Error("not found"), { name: "TransactionNotFoundError" })
+
+/** Makes the fake `sendTx` sign through the signer it is given (as the real one does) before it broadcasts. */
+const signOnSend = () => {
+  const broadcast = mocks.sendTx.getMockImplementation()
+  if (!broadcast) throw new Error("sendTx has no default implementation")
+  let signedCount = 0
+  vi.mocked(signer.signTransaction).mockImplementation(async () =>
+    toHex(++signedCount, { size: 8 }),
+  )
+  mocks.sendTx.mockImplementation(async (txSigner: EVMSigner, ...rest) => {
+    await txSigner.signTransaction({})
+    return broadcast(txSigner, ...rest)
+  })
+}
+
+describe("ensureBroadcast (the same signed bytes, never a second signature)", () => {
+  const SIGNED = "0x02f86c82a4ec0584" as Hex
+  const HASH = keccak256(SIGNED)
+
+  /** A client whose transfer was signed and then failed to broadcast with no trace: its outcome is unknown. */
+  const clientWithUnknownBroadcast = async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    setPrivate(100n)
+    vi.mocked(signer.signTransaction).mockResolvedValue(SIGNED)
+    mocks.sendTx.mockImplementation(async (txSigner: EVMSigner) => {
+      await txSigner.signTransaction({})
+      throw new Error("failed to fetch")
+    })
+    mocks.publicClient.getTransaction.mockRejectedValue(NOT_FOUND())
+    const client = makeClient()
+    const result = client
+      .sendConfidential(TOKEN, RECIPIENT, 60n)
+      .catch((error: unknown) => error)
+    await flushUntil(
+      () => mocks.publicClient.getTransaction.mock.calls.length > 0,
+    )
+    await vi.advanceTimersByTimeAsync(4_500)
+    expect(await result).toMatchObject({
+      name: "BroadcastOutcomeUnknownError",
+      hash: HASH,
+    })
+    mocks.publicClient.getTransaction.mockClear()
+    return client
+  }
+
+  /** Nothing was signed or handed to `sendTx` beyond the one failed attempt. */
+  const expectNoNewSignature = () => {
+    expect(signer.signTransaction).toHaveBeenCalledTimes(1)
+    expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("resolves without sending anything when the node knows the transaction", async () => {
+    const client = await clientWithUnknownBroadcast()
+    mocks.publicClient.getTransaction.mockResolvedValue({ nonce: 5 })
+
+    await expect(client.ensureBroadcast(HASH)).resolves.toBeUndefined()
+
+    expect(mocks.publicClient.sendRawTransaction).not.toHaveBeenCalled()
+    expectNoNewSignature()
+  })
+
+  it("hands the node the same signed bytes when it does not know the transaction", async () => {
+    const client = await clientWithUnknownBroadcast()
+    mocks.publicClient.sendRawTransaction.mockResolvedValue(HASH)
+
+    await expect(client.ensureBroadcast(HASH)).resolves.toBeUndefined()
+
+    expect(mocks.publicClient.sendRawTransaction).toHaveBeenCalledTimes(1)
+    expect(mocks.publicClient.sendRawTransaction).toHaveBeenCalledWith({
+      serializedTransaction: SIGNED,
+    })
+    expectNoNewSignature()
+  })
+
+  it("resolves when the node answers that it already has those bytes", async () => {
+    const client = await clientWithUnknownBroadcast()
+    mocks.publicClient.sendRawTransaction.mockRejectedValue(
+      new Error("already known"),
+    )
+
+    await expect(client.ensureBroadcast(HASH)).resolves.toBeUndefined()
+    expectNoNewSignature()
+  })
+
+  it("resolves when the nonce is used and a node that caught up finds the transaction mined", async () => {
+    const client = await clientWithUnknownBroadcast()
+    mocks.publicClient.sendRawTransaction.mockRejectedValue(
+      new Error("nonce too low"),
+    )
+    // The pre-check and the first probe are answered by a lagging node.
+    mocks.publicClient.getTransaction
+      .mockRejectedValueOnce(NOT_FOUND())
+      .mockRejectedValueOnce(NOT_FOUND())
+      .mockResolvedValue({ nonce: 5 })
+
+    const ensured = client.ensureBroadcast(HASH)
+    await flushUntil(
+      () => mocks.publicClient.getTransaction.mock.calls.length >= 2,
+    )
+    await vi.advanceTimersByTimeAsync(1_500)
+
+    await expect(ensured).resolves.toBeUndefined()
+    expectNoNewSignature()
+  })
+
+  it("stays unknown when the nonce is used and the transaction is not found: mined or replaced cannot be told apart", async () => {
+    const client = await clientWithUnknownBroadcast()
+    mocks.publicClient.sendRawTransaction.mockRejectedValue(
+      Object.assign(new Error("nonce has already been used"), {
+        code: "NONCE_EXPIRED",
+      }),
+    )
+
+    const ensured = client.ensureBroadcast(HASH).catch((e: unknown) => e)
+    await flushUntil(
+      () => mocks.publicClient.getTransaction.mock.calls.length >= 2,
+    )
+    await vi.advanceTimersByTimeAsync(4_500)
+
+    const error = await ensured
+    expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError)
+    expect(error).toMatchObject({ hash: HASH })
+    expectNoNewSignature()
+  })
+
+  it.each([
+    "failed to fetch",
+    "replacement transaction underpriced",
+    "insufficient funds for gas * price + value",
+  ])("rejects with the node's own error when the bytes are not taken: %s", async (message) => {
+    const client = await clientWithUnknownBroadcast()
+    const cause = new Error(message)
+    mocks.publicClient.sendRawTransaction.mockRejectedValue(cause)
+
+    await expect(client.ensureBroadcast(HASH)).rejects.toBe(cause)
+    expectNoNewSignature()
+  })
+
+  it("rejects when the lookup itself fails: nothing is sent on a guess", async () => {
+    const client = await clientWithUnknownBroadcast()
+    mocks.publicClient.getTransaction.mockRejectedValue(
+      new Error("HTTP request failed"),
+    )
+
+    await expect(client.ensureBroadcast(HASH)).rejects.toThrow(
+      "HTTP request failed",
+    )
+    expect(mocks.publicClient.sendRawTransaction).not.toHaveBeenCalled()
+  })
+
+  it("stays unknown for a transaction this client did not sign", async () => {
+    mocks.publicClient.getTransaction.mockRejectedValue(NOT_FOUND())
+    const other = pad("0xdead", { size: 32 })
+
+    const error = await makeClient()
+      .ensureBroadcast(other)
+      .catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError)
+    expect(error).toMatchObject({ hash: other })
+    expect(mocks.publicClient.sendRawTransaction).not.toHaveBeenCalled()
+  })
+
+  it("keeps the bytes of a transaction that was broadcast normally (e.g. dropped while its confirmation timed out)", async () => {
+    signOnSend()
+    chain.publicBalance = 100n
+    chain.allowance = 100n
+    const client = makeClient()
+    await client.shield(TOKEN, 10n)
+    const [wrap] = chain.sent
+    mocks.publicClient.getTransaction.mockRejectedValue(NOT_FOUND())
+    mocks.publicClient.sendRawTransaction.mockResolvedValue(wrap.hash)
+
+    // The fake chain hands out its own hashes; the client keys the bytes by the hash of what was signed.
+    const signedBytes = toHex(1, { size: 8 })
+    await client.ensureBroadcast(keccak256(signedBytes))
+
+    expect(mocks.publicClient.sendRawTransaction).toHaveBeenCalledWith({
+      serializedTransaction: signedBytes,
+    })
+    expect(signer.signTransaction).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("a stale-nonce error whose lookups all fail", () => {
+  it("is an unknown outcome with the signed hash, and nothing is signed again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const SIGNED = "0x02f86c82a4ec0584" as Hex
+      setPrivate(100n)
+      const cause = new Error("nonce too low")
+      vi.mocked(signer.signTransaction).mockResolvedValue(SIGNED)
+      mocks.sendTx.mockImplementation(async (txSigner: EVMSigner) => {
+        await txSigner.signTransaction({})
+        throw cause
+      })
+      // The node that would say whether it has the transaction cannot be reached.
+      mocks.publicClient.getTransaction.mockRejectedValue(
+        new Error("HTTP request failed"),
+      )
+
+      const result = makeClient()
+        .sendConfidential(TOKEN, RECIPIENT, 60n)
+        .catch((error: unknown) => error)
+      await flushUntil(() => mocks.sendTx.mock.calls.length > 0)
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      const error = await result
+      expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError)
+      expect(error).toMatchObject({ hash: keccak256(SIGNED), cause })
+      expect(mocks.sendTx).toHaveBeenCalledTimes(1)
+      expect(signer.signTransaction).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("key cleared mid-send (logout during a private send)", () => {
+  const forgetKey = () => keyStore.remove(42220, ACCOUNT)
+
+  it("does not sign the shield once the key is cleared while the approval confirms", async () => {
+    signOnSend()
+    setPrivate(0n)
+    chain.publicBalance = 100n
+    const client = makeClient()
+    mocks.publicClient.waitForTransactionReceipt.mockImplementationOnce(
+      async ({ hash }) => {
+        forgetKey()
+        return {
+          status: "success",
+          logs: [],
+          blockNumber: RECEIPT_BLOCK,
+          transactionHash: hash,
+          from: ACCOUNT.toLowerCase(),
+          to: TOKEN.underlying,
+        }
+      },
+    )
+
+    await expect(
+      client.sendConfidential(TOKEN, RECIPIENT, 60n),
+    ).rejects.toMatchObject({ name: "BubbleLockedError" })
+
+    expect(sentKinds()).toEqual(["approve"])
+    expect(signer.signTransaction).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not sign the approval once the key is cleared after the balance read", async () => {
+    signOnSend()
+    setPrivate(0n)
+    chain.publicBalance = 100n
+    const client = makeClient()
+    // Cleared while the approval is being prepared (gas estimate), after the balances were read.
+    mocks.estimateGasLimit.mockImplementationOnce(async () => {
+      forgetKey()
+      return 100_000n
+    })
+
+    await expect(
+      client.sendConfidential(TOKEN, RECIPIENT, 60n),
+    ).rejects.toMatchObject({ name: "BubbleLockedError" })
+
+    expect(sentKinds()).toEqual([])
+    expect(signer.signTransaction).not.toHaveBeenCalled()
+  })
+
+  it("does not sign the transfer once the key is cleared after the amount was encrypted", async () => {
+    signOnSend()
+    setPrivate(100n)
+    const client = makeClient()
+    mocks.estimateGasLimit.mockImplementationOnce(async () => {
+      forgetKey()
+      return 100_000n
+    })
+
+    await expect(
+      client.sendConfidential(TOKEN, RECIPIENT, 60n),
+    ).rejects.toMatchObject({ name: "BubbleLockedError" })
+
+    expect(sentKinds()).toEqual([])
+    expect(signer.signTransaction).not.toHaveBeenCalled()
+  })
+
+  it("a plain shield needs no key: it still signs for an account that is not unlocked", async () => {
+    signOnSend()
+    chain.publicBalance = 100n
+
+    await makeClient(false).shield(TOKEN, 10n)
+
+    expect(sentKinds()).toEqual(["approve", "wrap"])
+    expect(signer.signTransaction).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("writes after a transfer that is still pending", () => {
+  it("wait for the transfer to be mined instead of taking its nonce", async () => {
+    setPrivate(100n)
+    chain.publicBalance = 100n
+    chain.allowance = 100n
+    chain.plaintexts.set(TRANSFER_HANDLE, 60n)
+    chain.receiptLogs.confidentialTransfer = [transferLog(TRANSFER_HANDLE)]
+    const receipt = mocks.publicClient.waitForTransactionReceipt
+    const confirm = receipt.getMockImplementation()
+    if (!confirm) throw new Error("no default receipt")
+    let mine = () => {}
+    receipt.mockImplementationOnce(async (args) => {
+      await new Promise<void>((resolve) => {
+        mine = resolve
+      })
+      return confirm(args)
+    })
+    const client = makeClient()
+
+    const transfer = await client.sendConfidential(TOKEN, RECIPIENT, 60n)
+    const shield = client.shield(TOKEN, 10n)
+    // Give the shield every chance to broadcast: it must not, while the transfer is pending.
+    for (let turn = 0; turn < 20; turn++) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    expect(sentKinds()).toEqual(["confidentialTransfer"])
+
+    mine()
+    await shield
+    expect(sentKinds()).toEqual(["confidentialTransfer", "wrap"])
+    await expect(transfer.trxMinedPromise).resolves.toMatchObject({
+      status: "moved",
+    })
+  })
+
+  it("do not wait for the amount read-back, and go ahead when the transfer's confirmation fails", async () => {
+    setPrivate(100n)
+    chain.publicBalance = 100n
+    chain.allowance = 100n
+    chain.receiptStatus.confidentialTransfer = "reverted"
+    const client = makeClient()
+
+    const transfer = await client.sendConfidential(TOKEN, RECIPIENT, 60n)
+    await expect(transfer.trxMinedPromise).rejects.toThrow()
+    await client.shield(TOKEN, 10n)
+
+    expect(sentKinds()).toEqual(["confidentialTransfer", "wrap"])
   })
 })

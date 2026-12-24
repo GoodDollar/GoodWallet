@@ -101,6 +101,8 @@ export const unlockBubbleClient = (
     })(),
     options.timeoutMs ?? UNLOCK_TIMEOUT_MS,
   ).finally(() => {
+    // Also on a timeout, on purpose: the next tap must be able to start over instead of joining an attempt that
+    // hangs. If the timed-out attempt finishes late it is harmless: the same account always gets the same key.
     inFlight.delete(client)
   })
   inFlight.set(client, task)

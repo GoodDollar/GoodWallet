@@ -72,7 +72,10 @@ import {
   type UserKeyStore,
 } from "./keyStore"
 import {
+  BROADCAST_PROBE_DELAYS_MS,
+  isAlreadyKnownError,
   isDefiniteRejectionError,
+  isNonceUsedError,
   isStaleNonceError,
   recoverBroadcastHash,
   retryOnStaleNonce,
@@ -98,6 +101,8 @@ export { FALLBACK_GAS }
 const UNWRAP_SETTLEMENT_TIMEOUT_MS = 180_000
 const UNWRAP_POLL_INTERVAL_MS = 4_000
 const ZERO_HANDLE = 0n
+/** How many signed transactions a client keeps for `ensureBroadcast`; a flow signs a handful. */
+const KEPT_SIGNED_TXS = 32
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -280,16 +285,21 @@ const notifyCaller = <T>(
 /**
  * `signer`, reporting every transaction it signs. `sendTx` signs internally and returns nothing when the broadcast
  * call fails, so this is how `#send` learns the signed bytes (and with them the hash) of a failed attempt.
+ *
+ * `beforeSign` runs right before each signature, after everything `sendTx` awaits first; when it throws, nothing is
+ * signed.
  */
 const recordingSigner = (
   signer: EVMSigner,
   onSigned: (signedTx: Hex) => void,
+  beforeSign?: () => void,
 ): EVMSigner => ({
   address: signer.address,
   signMessage: (message) => signer.signMessage(message),
   signTypedData: (domain, types, value) =>
     signer.signTypedData(domain, types, value),
   signTransaction: async (tx) => {
+    beforeSign?.()
     const signedTx = await signer.signTransaction(tx)
     onSigned(signedTx as Hex)
     return signedTx
@@ -304,6 +314,13 @@ export class SodaClient {
   readonly #keyStore: UserKeyStore
   /** Bumped by `forgetKey`; with the key store's epoch it tells an in-flight unlock that the key was cleared. */
   #forgets = 0
+  /** The bytes of the transactions this client signed, by hash, oldest first: what `ensureBroadcast` sends again. */
+  readonly #signedTxs = new Map<Hash, Hex>()
+  /**
+   * Settles once the last transfer `sendConfidential` handed back is mined (or its wait ended). `sendConfidential`
+   * returns at broadcast, and `sendTx` replaces a transaction that is still pending, so the next write waits here.
+   */
+  #transferMined: Promise<void> = Promise.resolve()
 
   constructor({ signer, network, proxy, keyStore }: SodaClientOptions) {
     this.network = network ?? CELO_BUBBLE
@@ -582,18 +599,33 @@ export class SodaClient {
    *
    * When a signed transaction failed to broadcast and could not be found either, its fate is unknown (the node may
    * have accepted it while the lookups failed or lagged): the error is rethrown as `BroadcastOutcomeUnknownError`
-   * carrying the signed hash, so the caller can look it up (`isTransactionKnown`) before sending the call again.
+   * carrying the signed hash, so the caller can settle it (`ensureBroadcast`) instead of sending the call again.
    * An error in which the node plainly refused the bytes (stale nonce, insufficient funds for gas, fee cap, intrinsic
    * gas) is rethrown as is: nothing was sent.
+   *
+   * With `requireKey` (the steps of an operation that needs the user key) nothing is signed once the key is gone:
+   * a logout mid-flow rejects with `BubbleLockedError` instead of sending the former session's next transaction.
    */
-  async #send(to: Address, data: Hex, fallbackGas: bigint): Promise<Hash> {
+  async #send(
+    to: Address,
+    data: Hex,
+    fallbackGas: bigint,
+    { requireKey = false }: { requireKey?: boolean } = {},
+  ): Promise<Hash> {
     const chainId = this.network.chainId
+    // A transfer still pending would be replaced by this transaction (same nonce, higher fees).
+    await this.#transferMined
     const gasLimit = (await this.#estimate(to, data)) ?? fallbackGas
     // What the current attempt signed; undefined until it signs, so an error before signing recovers nothing.
     let signedTx: Hex | undefined
-    const signer = recordingSigner(this.#signer, (signed) => {
-      signedTx = signed
-    })
+    const signer = recordingSigner(
+      this.#signer,
+      (signed) => {
+        signedTx = signed
+        this.#keepSignedTx(signed)
+      },
+      requireKey ? () => void this.#requireKey() : undefined,
+    )
     const { hash, trxMinedPromise } = await retryOnStaleNonce<{
       hash: string
       trxMinedPromise?: Promise<unknown>
@@ -630,6 +662,8 @@ export class SodaClient {
           ),
       },
     ).catch((error) => {
+      // Already settled as unknown: a stale-nonce error whose lookups all failed (see `recoverBroadcastHash`).
+      if (error instanceof BroadcastOutcomeUnknownError) throw error
       // A stale-nonce error or a plain refusal (e.g. insufficient funds for gas) means the node rejected these
       // bytes; any other error after signing settles nothing.
       if (
@@ -649,6 +683,14 @@ export class SodaClient {
     return hash as Hash
   }
 
+  #keepSignedTx(signedTx: Hex): void {
+    this.#signedTxs.set(signedTransactionHash(signedTx), signedTx)
+    if (this.#signedTxs.size > KEPT_SIGNED_TXS) {
+      const [oldest] = this.#signedTxs.keys()
+      this.#signedTxs.delete(oldest)
+    }
+  }
+
   /**
    * Whether the node knows `hash`, pending or mined. A failed lookup rejects: that is "unknown", not "not known".
    * `false` from a load-balanced RPC right after a broadcast is not final either (see `recoverBroadcastHash`).
@@ -662,6 +704,46 @@ export class SodaClient {
         return false
       }
       throw e
+    }
+  }
+
+  /**
+   * Makes sure the transaction this client signed as `hash` is with the network, without signing anything. Use it
+   * before giving up on a transaction whose broadcast outcome is unknown or that the node no longer reports: "not
+   * known" from one backend of a load-balanced RPC does not show the transaction was rejected, and signing the call
+   * again while it can still be mined runs the call twice.
+   *
+   * Resolves when the node knows the transaction, takes the same signed bytes again, or answers "already known".
+   * Sending the same bytes is harmless: same hash, same nonce, so the call can run at most once. Wait for `hash`
+   * next (`confirmTransaction` / `confirmConfidentialTransfer`), which also tells when another transaction took
+   * its nonce.
+   *
+   * Rejects when that cannot be established, with `BroadcastOutcomeUnknownError` when:
+   *
+   * - the node reports the nonce as used and still does not know `hash`: the transaction was mined and the answering
+   *   node lags, or another transaction took its nonce. The two cannot be told apart from here;
+   * - the bytes are not kept (signed by another client instance, or too long ago).
+   *
+   * Any other rejection is the node's or the network's own error. Never sign the call again on a rejection.
+   */
+  async ensureBroadcast(hash: Hash): Promise<void> {
+    if (await this.isTransactionKnown(hash)) return
+    const signedTx = this.#signedTxs.get(hash)
+    if (!signedTx) throw new BroadcastOutcomeUnknownError(hash, undefined)
+    try {
+      await this.publicClient.sendRawTransaction({
+        serializedTransaction: signedTx,
+      })
+      return
+    } catch (error) {
+      if (isAlreadyKnownError(error)) return
+      if (!isNonceUsedError(error)) throw error
+      // The nonce is used: when this transaction is the one that was mined, a node that has caught up finds it.
+      for (const delay of BROADCAST_PROBE_DELAYS_MS) {
+        if (delay > 0) await sleep(delay)
+        if (await this.isTransactionKnown(hash)) return
+      }
+      throw new BroadcastOutcomeUnknownError(hash, undefined)
     }
   }
 
@@ -760,6 +842,23 @@ export class SodaClient {
     onStep?: StepReporter,
     onPhase?: PhaseReporter,
   ): Promise<Hash> {
+    return this.#shield(token, amount, { onStep, onPhase })
+  }
+
+  /**
+   * `shield`, optionally bound to the user key: with `requireKey` (the auto-shield of a private send) neither the
+   * approval nor the wrap is signed once the key is cleared, so a logout mid-send cannot leave funds shielded for a
+   * transfer that can no longer follow.
+   */
+  async #shield(
+    token: BubbleToken,
+    amount: bigint,
+    {
+      onStep,
+      onPhase,
+      requireKey,
+    }: { onStep?: StepReporter; onPhase?: PhaseReporter; requireKey?: boolean },
+  ): Promise<Hash> {
     if (amount <= 0n) throw new Error("Enter an amount above zero.")
     const publicBalance = await this.readPublicBalance(token)
     if (publicBalance < amount) {
@@ -777,6 +876,7 @@ export class SodaClient {
           args: [token.confidential, amount],
         }),
         FALLBACK_GAS.approve,
+        { requireKey },
       )
       onStep?.({ key: "confirmApproval" })
       onPhase?.({ kind: "approve", status: "confirming", hash: approveHash })
@@ -799,6 +899,7 @@ export class SodaClient {
         args: [this.account, amount],
       }),
       FALLBACK_GAS.wrap,
+      { requireKey },
     )
     onStep?.({ key: "confirmShield" })
     onPhase?.({ kind: "wrap", status: "confirming", hash })
@@ -823,7 +924,11 @@ export class SodaClient {
    *
    * Rejects with `BubbleLockedError`, before any transaction, when the private balance cannot be read because the
    * key is gone (cleared by a logout mid-flow): an unknown balance is never treated as zero, which would shield the
-   * whole amount from the public balance.
+   * whole amount from the public balance. The key is checked again right before each signature (approval, shield,
+   * transfer): once it is cleared, the flow signs nothing more and rejects the same way.
+   *
+   * A later write on this client waits until this transfer is mined (or its confirmation wait ends) before it signs,
+   * so it does not take the pending transfer's nonce.
    */
   async sendConfidential(
     token: BubbleToken,
@@ -859,7 +964,7 @@ export class SodaClient {
           `Your private ${token.underlyingSymbol} balance does not cover this amount.`,
         )
       }
-      await this.shield(token, deficit, onStep, onPhase)
+      await this.#shield(token, deficit, { onStep, onPhase, requireKey: true })
       shieldedAmount = deficit
     }
 
@@ -880,16 +985,26 @@ export class SodaClient {
         args: [to, input.amount, input.data],
       }),
       FALLBACK_GAS.confidentialTransfer,
+      { requireKey: true },
     )
     onPhase?.({ kind: "confidentialTransfer", status: "confirming", hash })
 
     // Last transaction of the flow: no need to wait for the RPC nonce to catch up.
+    let markMined = () => {}
+    this.#transferMined = new Promise((resolve) => {
+      markMined = resolve
+    })
     const trxMinedPromise = this.confirmConfidentialTransfer(
       token,
       to,
       hash,
-      onPhase,
+      (phase) => {
+        // `verifying` is the first phase after the receipt: mined, whatever the read-back says later.
+        markMined()
+        onPhase?.(phase)
+      },
     )
+    trxMinedPromise.then(markMined, markMined)
 
     return { hash, shieldedAmount, trxMinedPromise }
   }
