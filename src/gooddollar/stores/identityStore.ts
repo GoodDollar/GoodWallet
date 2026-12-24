@@ -32,20 +32,33 @@ export const identityStore = proxy<Record<ChainId, IdentityState>>({
   [XDC_CHAIN_ID]: loadingState,
 })
 
-const inFlight = new Map<ChainId, { address: string }>()
+const inFlight = new Map<ChainId, { address: string; queued: boolean }>()
 const RETRY_INTERVAL_MS = 30_000
 
-const refresh = async (chainId: ChainId, address: string | undefined) => {
+const refresh = async (
+  chainId: ChainId,
+  address: string | undefined,
+  explicit = false,
+) => {
   if (!address) {
     inFlight.delete(chainId)
     identityStore[chainId] = errorState
     return
   }
-  if (inFlight.get(chainId)?.address === address) return
-  const attempt = { address }
+  const previous = inFlight.get(chainId)
+  if (previous?.address === address) {
+    if (explicit) {
+      previous.queued = true
+      identityStore[chainId] = loadingState
+    }
+    return
+  }
+  if (explicit) identityStore[chainId] = loadingState
+  const attempt = { address, queued: false }
   inFlight.set(chainId, attempt)
   const isCurrent = () =>
     inFlight.get(chainId) === attempt &&
+    !attempt.queued &&
     sessionState.addresses?.get("EVM") === address
   try {
     const provider = MulticallWrapper.wrap(getEthersProvider(chainId))
@@ -67,21 +80,26 @@ const refresh = async (chainId: ChainId, address: string | undefined) => {
     console.log("IdentityStore error", e)
     if (isCurrent()) identityStore[chainId] = errorState
   } finally {
-    if (inFlight.get(chainId) === attempt) inFlight.delete(chainId)
+    if (inFlight.get(chainId) === attempt) {
+      inFlight.delete(chainId)
+      if (attempt.queued && sessionState.addresses?.get("EVM") === address)
+        void refresh(chainId, address)
+    }
   }
 }
 
-export const refreshIdentityStore = () => {
+export const refreshIdentityStore = (explicit = true) => {
   const address = sessionState.addresses?.get("EVM")
   for (const chainId of GOODDOLLAR_NETS) {
-    refresh(chainId, address)
+    refresh(chainId, address, explicit)
   }
 }
 
 subscribeKey(sessionState, "addresses", () => {
   // Never let a previous session's whitelist state authorize the new account.
   for (const chainId of GOODDOLLAR_NETS) identityStore[chainId] = loadingState
-  refreshIdentityStore()
+  inFlight.clear()
+  refreshIdentityStore(false)
 })
 
 // Failed identity RPC reads previously stayed in an error state until the
@@ -101,4 +119,4 @@ if (typeof window !== "undefined") {
   }, RETRY_INTERVAL_MS)
 }
 
-refreshIdentityStore()
+refreshIdentityStore(false)

@@ -24,7 +24,11 @@ import {
   parseRpcFallbackOverrides,
   resolveRpcUrls,
 } from "./rpcConfiguration"
-import { getViemClient, requestWalletRpc } from "./viemClients"
+import {
+  getTransactionGasFee,
+  getViemClient,
+  requestWalletRpc,
+} from "./viemClients"
 
 const account: Address = "0x1111111111111111111111111111111111111111"
 const token: Address = "0x2222222222222222222222222222222222222222"
@@ -52,6 +56,7 @@ const requests: {
 let failure: "nethermind" | "drpc" | "ok" | "revert" | "all" = "nethermind"
 let omitResult = false
 let alchemyWorks = false
+let receiptMissing = false
 
 function mockEthCall(data: string): string {
   const decoded = ABI.parseTransaction({ data })
@@ -149,7 +154,7 @@ beforeAll(() => {
         return Response.json({
           jsonrpc: "2.0",
           id,
-          error: { code: 3, message: "execution reverted", data: "0x" },
+          error: { code: 3, message: "execution reverted", data: "0xdeadbeef" },
         })
       }
       if ((primary && failure === "nethermind") || failure === "all") {
@@ -175,6 +180,18 @@ beforeAll(() => {
           },
           { status: 500 },
         )
+      }
+      if (method === "eth_getTransactionReceipt") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          result: receiptMissing
+            ? null
+            : {
+                gasUsed: "0x5208",
+                effectiveGasPrice: "0x3b9aca00",
+              },
+        })
       }
       let result: string
       switch (method) {
@@ -208,6 +225,7 @@ beforeEach(() => {
   requests.length = 0
   failure = "nethermind"
   omitResult = false
+  receiptMissing = false
   alchemyWorks = false
 })
 
@@ -409,29 +427,45 @@ describe("curated EVM fallback", () => {
     ])
   })
 
-  it("pins pending nonces to the broadcast RPC but allows latest nonces to fail over", async () => {
+  it("pins latest and pending nonces to the broadcast RPC", async () => {
     const client = getViemClient(122)
-    await expect(
-      client.getTransactionCount({ address: account, blockTag: "pending" }),
-    ).rejects.toThrow()
-    expect(requests).toEqual([
-      expect.objectContaining({
-        method: "eth_getTransactionCount",
-        url: new URL(getWalletRpcUrls(122)[0]).href,
-      }),
-    ])
-    requests.length = 0
-    expect(
-      await client.getTransactionCount({
-        address: account,
-        blockTag: "latest",
-      }),
-    ).toBe(5)
-    expect(requests.map((r) => r.url)).toEqual(
-      getWalletRpcUrls(122)
-        .slice(0, 2)
-        .map((url) => new URL(url).href),
+    for (const blockTag of ["latest", "pending"] as const) {
+      requests.length = 0
+      await expect(
+        client.getTransactionCount({ address: account, blockTag }),
+      ).rejects.toThrow()
+      expect(requests).toEqual([
+        expect.objectContaining({
+          method: "eth_getTransactionCount",
+          url: new URL(getWalletRpcUrls(122)[0]).href,
+        }),
+      ])
+    }
+  })
+
+  it("preserves 100 successful tokens when the final single-token chunk reverts", async () => {
+    const tokens = new Map<string, { decimals: number }>()
+    for (let i = 1; i <= 100; i++)
+      tokens.set(`0x${i.toString(16).padStart(40, "0")}`, { decimals: 2 })
+    tokens.set(failingToken, { decimals: 2 })
+    expect((await getAmounts(122, tokens, account)).size).toBe(100)
+  })
+
+  it("reads the actual receipt fee and handles unavailable receipts on additional EVM networks", async () => {
+    const hash = `0x${"1".repeat(64)}`
+    expect(await getTransactionGasFee([hash, 8453])).toBe(
+      BigInt(21000000000000),
     )
+    receiptMissing = true
+    expect(await getTransactionGasFee([hash, 8453])).toBeNull()
+  })
+
+  it("preserves revert data through the ethers provider boundary", async () => {
+    failure = "revert"
+    await expect(
+      getEthersProvider(122).call({ to: identityAddress, data: "0x1234" }),
+    ).rejects.toMatchObject({ code: "CALL_EXCEPTION", data: "0xdeadbeef" })
+    expect(requests.filter((r) => r.method === "eth_call")).toHaveLength(1)
   })
 
   it("preserves an explicitly configured HTTP primary without public fallback and rejects malformed primaries", () => {

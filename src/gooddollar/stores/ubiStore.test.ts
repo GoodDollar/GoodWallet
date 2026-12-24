@@ -55,7 +55,7 @@ import type { Address } from "viem"
 import { sessionState } from "@/login/context/SessionContext/storage"
 
 import { identityStore } from "./identityStore"
-import { claimUBIStore } from "./ubiStore"
+import { claimUBIStore, refreshUbiStore } from "./ubiStore"
 
 const ROOT_A: Address = "0x1111111111111111111111111111111111111111"
 const ROOT_B: Address = "0x2222222222222222222222222222222222222222"
@@ -140,4 +140,28 @@ it("invalidates a previous identity's entitlement even when its request complete
     status: "error",
     error: "Not whitelisted",
   })
+})
+
+it("queues one explicit refresh behind an obsolete same-address entitlement", async () => {
+  sessionState.addresses = undefined
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const before = deferred<bigint>()
+  const after = deferred<bigint>()
+  readEntitlement.mockReset()
+  readEntitlement
+    .mockReturnValueOnce(before.promise)
+    .mockReturnValue(after.promise)
+  identityStore[122] = validIdentity(ROOT_A)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  sessionState.addresses = new Map([["EVM", ACCOUNT]])
+  await vi.waitFor(() => expect(readEntitlement).toHaveBeenCalledTimes(1))
+  refreshUbiStore(122)
+  refreshUbiStore(122)
+  refreshUbiStore(122, false)
+  before.resolve(BigInt(123))
+  await vi.waitFor(() => expect(readEntitlement).toHaveBeenCalledTimes(2))
+  expect(claimUBIStore[122].status).toBe("idle")
+  after.resolve(BigInt(0))
+  await vi.waitFor(() => expect(claimUBIStore[122].status).toBe("has_claimed"))
+  expect(readEntitlement).toHaveBeenCalledTimes(2)
 })

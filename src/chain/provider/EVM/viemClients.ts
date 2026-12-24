@@ -88,7 +88,6 @@ const READ_METHODS = new Set([
   "eth_getCode",
   "eth_getStorageAt",
   "eth_getProof",
-  "eth_getTransactionCount",
   "eth_getTransactionByHash",
   "eth_getTransactionReceipt",
   "eth_getBlockByHash",
@@ -106,15 +105,10 @@ export function requestWalletRpc(
   request: WalletRpcRequest,
 ): Promise<unknown> {
   const primary = getWalletRpcUrls(chainId)[0]
-  // The pending nonce reflects the particular node's mempool. It must be
-  // read from the same RPC as the subsequent signed transaction broadcast.
-  const pendingNonce =
-    request.method === "eth_getTransactionCount" &&
-    Array.isArray(request.params) &&
-    request.params[1] === "pending"
+  // Both latest and pending nonce reads are used jointly by prepareTx.
+  // Keep both on the broadcast node to avoid inconsistent replacement decisions.
   if (
     READ_METHODS.has(request.method) &&
-    !pendingNonce &&
     new URL(primary).protocol !== "http:"
   ) {
     return getFallbackRequest(chainId).then((send) => send(request))
@@ -154,4 +148,23 @@ export function getViemClient(chainId: number, rpcUrl?: string): PublicClient {
   })
   clients.set(cacheKey, client)
   return client
+}
+
+/** Actual execution fee in base units; pending or unavailable receipts have no fee yet. */
+export async function getTransactionGasFee([hash, chainId]: [
+  string,
+  number,
+]): Promise<bigint | null> {
+  if (!AVAILABLE_EVM_CHAINS.has(chainId)) return null
+  try {
+    const receipt = await getViemClient(chainId).getTransactionReceipt({
+      hash: hash as `0x${string}`,
+    })
+    return receipt.effectiveGasPrice == null || receipt.gasUsed == null
+      ? null
+      : receipt.gasUsed * receipt.effectiveGasPrice
+  } catch {
+    // History remains useful for pending/pruned receipts or temporarily unavailable RPCs.
+    return null
+  }
 }

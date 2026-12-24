@@ -92,11 +92,16 @@ still honored; operators should replace known unhealthy primaries.
 - The installed Bridge widget takes the same ordered lists for its four public
   clients. GoodReserve 0.1.10 exposes only a single XDC RPC URL; its internal
   read client is not switched until a multi-RPC API is available.
-- A signed transaction is sent only to the primary. Pending nonce reads are
-  also pinned to that same RPC because they depend on its mempool. No automatic resubmit
+- A signed transaction is sent only to the primary. Both latest and pending nonce reads are
+  pinned to that same RPC to keep replacement decisions consistent. No automatic resubmit
   to another RPC on timeout/error; the primary must support writes. The
   same applies to node-local filters/subscriptions. Normal receipt reads
   can fail over. Local account, nonce logic and approvals are unchanged.
 - Non-EVM chain providers and signed transaction payloads are unchanged.
 - Failed identity/UBI requests can recover in a visible wallet with an
   active account rather than remaining permanently stuck until navigation.
+
+- Known shared-helper limitation: installed viem HTTP transport bounds the
+  response-header wait, not the full response body. A server sending headers
+  and stalling the body can delay failover; address this upstream in the
+  core helper/viem rather than introduce a second wallet fallback transport.

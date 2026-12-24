@@ -3,12 +3,8 @@ import useSWRImmutable from "swr/immutable"
 import { Button } from "ui"
 
 import { formatUnits } from "ethers-utils"
-import {
-  AVAILABLE_CHAINS,
-  AVAILABLE_EVM_CHAINS,
-  toExplorerUrl,
-} from "@/chain/chains"
-import { getViemClient } from "@/chain/provider/EVM/viemClients"
+import { AVAILABLE_CHAINS, toExplorerUrl } from "@/chain/chains"
+import { getTransactionGasFee } from "@/chain/provider/EVM/viemClients"
 import { getChainProvider } from "@/chain/provider/provider"
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
 import { truncateString } from "@/components/Utils/format"
@@ -21,17 +17,6 @@ import { useSelectedCurrency } from "@/stores/currencyStore"
 import type { ActivityHistoryItem } from "./ActivityHistoryItem"
 import styles from "./ActivityHistorySliderItem.module.css"
 
-export async function getTransactionGasPrice([txHash, chainId]: [
-  string,
-  number,
-]): Promise<number | null> {
-  if (!AVAILABLE_EVM_CHAINS.has(chainId)) return null
-  const transaction = await getViemClient(chainId).getTransaction({
-    hash: txHash as `0x${string}`,
-  })
-  return transaction.gasPrice == null ? null : Number(transaction.gasPrice)
-}
-
 export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
   const { data: ens } = useSWRImmutable(
     sliderItem.to && [sliderItem.to, "sliderItemEns"],
@@ -41,16 +26,18 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
 
   const selectedCurrency = useSelectedCurrency()
 
-  // Fetch gas price using the transaction hash and chainId only if sliderItem.gas is not provided.
+  // Fetch actual gas fee using the transaction hash and chainId only if sliderItem.gas is not provided.
   const { data: fetchedGas } = useSWRImmutable(
-    sliderItem.gas ? null : [sliderItem.txHash, sliderItem.chainId],
-    getTransactionGasPrice,
+    sliderItem.gas != null ? null : [sliderItem.txHash, sliderItem.chainId],
+    getTransactionGasFee,
   )
 
-  // If sliderItem.gas exists, use it; otherwise convert fetchedGas using the native token decimals.
+  // If sliderItem.gas exists, use it; otherwise convert the receipt fee using native token decimals.
   const displayedGasFee =
     sliderItem.gas ??
-    (fetchedGas && formatUnits(fetchedGas, sliderItem.nativeToken?.decimals))
+    (fetchedGas != null
+      ? formatUnits(fetchedGas, sliderItem.nativeToken?.decimals)
+      : null)
 
   const chain = AVAILABLE_CHAINS.get(sliderItem.chainId)
 

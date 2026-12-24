@@ -49,7 +49,7 @@ export async function getAmounts(
   const tokenChunks = chunked(tokens.keys(), MULTICALL_MAX_CALLS)
   const balances = new NormalizedAddressMap<string, FixedNumber>(EVM_FAMILY)
 
-  await Promise.all(
+  const successfulReads = await Promise.all(
     imap(izip(chunks, tokenChunks), async ([calls, tokenAddresses]) => {
       const [, , results] = await client.readContract({
         address: multicallAddress,
@@ -83,12 +83,14 @@ export async function getAmounts(
           ),
         )
       }
-      // A broken batch must not replace previously known balances with zeros.
-      if (calls.length > 0 && successfulReads === 0) {
-        throw new Error(`No successful balance reads on chain ${chainId}`)
-      }
+      return successfulReads
     }),
   )
 
+  // Only fail when every token read failed, not when one chunk contains
+  // only reverting tokens (e.g. a final one-token chunk).
+  if (tokens.size > 0 && successfulReads.every((count) => count === 0)) {
+    throw new Error(`No successful balance reads on chain ${chainId}`)
+  }
   return balances
 }
