@@ -16,7 +16,7 @@ const {
 }))
 
 vi.mock("@/chain/provider/EVM/viemClients", () => ({
-  getViemClient: (...args: unknown[]) =>
+  getViemClient: async (...args: unknown[]) =>
     mockGetViemClient(...args) ?? {
       getBlock: mockGetBlock,
       estimateFeesPerGas: mockEstimateFeesPerGas,

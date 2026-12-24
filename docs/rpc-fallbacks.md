@@ -1,11 +1,15 @@
 # GoodWallet EVM RPC fallback
 
-The native wallet now uses the **existing** `@goodwidget/core/viemFallbackClient`
-for standard EVM reads. One lazy client per chain is shared by both viem
-call sites and the compatibility ethers provider. A chain's configured
-primary is attempted first; the remaining endpoints are tried in order if
-the request fails. Genuine contract reverts/user rejection are not retried
-as endpoint failures by viem. If all endpoints fail, the request still fails.
+The native wallet creates its EVM `PublicClient` and `WalletClient` instances
+directly via `@goodwidget/core/viemFallbackClient` (with `viem` as a peer
+dependency). One lazy public client per chain is shared by both viem call
+sites and the compatibility ethers provider. Idempotent reads fail over across
+the ordered endpoint list, while writes, node-local filters/subscriptions, and
+nonce reads stay pinned to the primary RPC inside `viemFallbackClient`. A
+chain's configured primary is attempted first; the remaining endpoints are
+tried in order if a read fails. Genuine contract reverts/user rejection are
+not retried as endpoint failures by viem. If all endpoints fail, the request
+still fails.
 
 ## Configuration
 

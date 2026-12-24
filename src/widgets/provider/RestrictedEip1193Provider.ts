@@ -143,7 +143,7 @@ export class RestrictedEip1193Provider {
     this.#rpcRequest =
       options.rpcRequest ??
       (async (chainId, request) => {
-        const client = getViemClient(chainId)
+        const client = await getViemClient(chainId)
         return await (
           client.request as (request: ProviderRequest) => Promise<unknown>
         )(request)

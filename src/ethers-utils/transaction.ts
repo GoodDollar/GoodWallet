@@ -18,7 +18,7 @@ export const estimateTypeAndFees = async (
   chainId: number,
   rpcUrl?: string,
 ): Promise<BroadcastOptions> => {
-  const client = getViemClient(chainId, rpcUrl)
+  const client = await getViemClient(chainId, rpcUrl)
 
   if (FORCE_BASEFEE_ON_CHAIN.includes(chainId)) {
     try {
@@ -64,7 +64,7 @@ export const estimateGasLimit = async (
   from: AddressLike,
   request: BroadcastRequest,
 ): Promise<bigint | null> => {
-  const client = getViemClient(request.chainId)
+  const client = await getViemClient(request.chainId)
   try {
     const estimatedGas = await client.estimateGas({
       account: from as `0x${string}`,

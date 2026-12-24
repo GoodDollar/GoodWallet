@@ -31,8 +31,9 @@ it("keeps a configured HTTP primary pinned even on failed reads", async () => {
   )
   try {
     const { getViemClient } = await import("./viemClients")
+    const client = await getViemClient(122)
     await expect(
-      getViemClient(122).getBalance({
+      client.getBalance({
         address: "0x1111111111111111111111111111111111111111",
       }),
     ).rejects.toThrow()
