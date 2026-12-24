@@ -33,7 +33,7 @@ export default function ShareLinkBox(props: {
   const [isJoining, setIsJoining] = React.useState(false)
 
   const myInvLink = hasInviteCode
-    ? `http://${window.location.host}?inviteCode=${user.inviteCode}&chainId=${chainId}`
+    ? `https://${window.location.host}?inviteCode=${user.inviteCode}&chainId=${chainId}`
     : ""
 
   const handleJoin = async () => {
