@@ -1,6 +1,7 @@
 "use client"
 
 import React from "react"
+import { formatUnits } from "ethers"
 import { Box, Button, createToast, Text } from "ui"
 
 import { useTranslation } from "translations"
@@ -32,7 +33,7 @@ export default function ShareLinkBox(props: {
   const [isJoining, setIsJoining] = React.useState(false)
 
   const myInvLink = hasInviteCode
-    ? `http://${window.location.host}?inviteCode=${user.inviteCode}&chainId=${chainId}`
+    ? `https://${window.location.host}?inviteCode=${user.inviteCode}&chainId=${chainId}`
     : ""
 
   const handleJoin = async () => {
@@ -63,7 +64,7 @@ export default function ShareLinkBox(props: {
       captureEvent({
         type: AnalyticsEventTypes.GoodDollarInviteJoinSucceeded,
         chainId: chainId,
-        rewardAmount: Number(bountyAmount),
+        rewardAmount: Number(formatUnits(bountyAmount, 18)),
       })
       refreshInviteStore()
       createToast({

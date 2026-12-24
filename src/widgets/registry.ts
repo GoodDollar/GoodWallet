@@ -8,6 +8,10 @@ import {
   FUSE_CHAIN_ID,
   XDC_CHAIN_ID,
 } from "@/chain/chain-ids"
+import {
+  getWalletRpcUrls,
+  resolveRpcUrls,
+} from "@/chain/provider/EVM/rpcConfiguration"
 import { DEFAULT_XDC_RPC_URL } from "@/chain/rpc-defaults"
 
 import type { ReactWidgetLoader, WebComponentWidgetLoader } from "./hostTypes"
@@ -296,9 +300,19 @@ const goodBridgeWidget = defineWidget({
   },
   elementProps: {
     // Bridge has its own public clients, separate from the wallet signer.
-    // An explicit XDC list replaces (rather than appends to) Bridge's defaults.
+    // The installed Bridge accepts explicit ordered lists for all four
+    // chains and constructs its own public-client fallback transport.
+    // Preserve the historical XDC exclusion, even in explicit fallbacks.
     rpcUrls: {
-      [XDC_CHAIN_ID]: [getWidgetXdcRpcUrl(process.env.NEXT_PUBLIC_XDC_RPC_URL)],
+      [CELO_CHAIN_ID]: getWalletRpcUrls(CELO_CHAIN_ID),
+      [ETHEREUM_CHAIN_ID]: getWalletRpcUrls(ETHEREUM_CHAIN_ID),
+      [FUSE_CHAIN_ID]: getWalletRpcUrls(FUSE_CHAIN_ID),
+      [XDC_CHAIN_ID]: resolveRpcUrls(
+        XDC_CHAIN_ID,
+        getWidgetXdcRpcUrl(process.env.NEXT_PUBLIC_XDC_RPC_URL),
+      ).filter(
+        (url) => new URL(url).hostname.replace(/\.$/, "") !== "rpc.xdcrpc.com",
+      ),
     },
   },
 })
@@ -325,6 +339,7 @@ const goodReserveWidget = defineWidget({
     requiredMethods: WIDGET_PROVIDER_METHOD_LIST,
   },
   elementProps: {
+    // Reserve 0.1.10 exposes a single XDC URL, not an RPC array.
     xdcRpcUrl: getWidgetXdcRpcUrl(process.env.NEXT_PUBLIC_XDC_RPC_URL),
   },
 })

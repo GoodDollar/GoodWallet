@@ -65,7 +65,7 @@ export default function ChainInviteBox(props: {
       captureEvent({
         type: AnalyticsEventTypes.GoodDollarInviteJoinSucceeded,
         chainId: chainId,
-        rewardAmount: Number(bountyAmount),
+        rewardAmount: Number(formatUnits(bountyAmount, 18)),
       })
       refreshInviteStore()
       createNotification({
