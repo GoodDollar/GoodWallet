@@ -93,6 +93,14 @@ function pinnedRpcTransport(chainId: number, primary: string): Transport {
   )
 }
 
+const overrideHelper = createViemFallbackClient(
+  { get: () => null },
+  {
+    rank: false,
+    fetch: async () => Response.json([]),
+  },
+)
+
 export function getViemClient(
   chainId: number,
   rpcUrl?: string,
@@ -101,10 +109,9 @@ export function getViemClient(
   const cached = publicClients.get(cacheKey)
   if (cached) return cached
 
-  const configuredUrls = getWalletRpcUrls(chainId)
-  const urls = rpcUrl ? [rpcUrl] : configuredUrls
+  const urls = rpcUrl ? [rpcUrl] : getWalletRpcUrls(chainId)
   const primary = urls[0]
-  const helper = getFallbackHelper(chainId)
+  const helper = rpcUrl ? overrideHelper : getFallbackHelper(chainId)
   const pinnedHttp =
     rpcUrl ?? (new URL(primary).protocol === "http:" ? primary : undefined)
 
