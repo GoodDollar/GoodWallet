@@ -1,9 +1,11 @@
-import { createWalletClient, http } from "viem"
+import { createWalletClient } from "viem"
 
 import { CELO_CHAIN_ID, FUSE_CHAIN_ID, XDC_CHAIN_ID } from "@/chain/chain-ids"
 import { AVAILABLE_CHAINS } from "@/chain/chains"
-import { getViemClient } from "@/chain/provider/EVM/viemClients"
-import { rpcUrls } from "@/ethers-utils/config"
+import {
+  getViemClient,
+  walletRpcTransport,
+} from "@/chain/provider/EVM/viemClients"
 import type { EVMSigner } from "@/login/types"
 import { getViemAccount } from "@/sections/Swap/adapters/viemWalletAdapter"
 
@@ -25,18 +27,14 @@ export const createSuperfluidCitizenClaimExecution = (signer: EVMSigner) => {
     const chain = AVAILABLE_CHAINS.get(chainId)
     if (!chain) continue
 
-    const rpcUrl = rpcUrls[String(chainId)] ?? chain.rpcUrls.default.http[0]
     const walletClient = createWalletClient({
       account,
       chain,
-      transport: http(rpcUrl, {
-        retryCount: 3,
-        retryDelay: 1000,
-      }),
+      transport: walletRpcTransport(chainId),
     })
 
     clientsByChain[chainId] = {
-      publicClient: getViemClient(chainId, rpcUrl),
+      publicClient: getViemClient(chainId),
       // Citizen SDK simulate requests carry the sender as an address string.
       // Re-attach the LocalAccount here so Viem uses eth_sendRawTransaction,
       // rather than treating the request as a JSON-RPC account and calling
