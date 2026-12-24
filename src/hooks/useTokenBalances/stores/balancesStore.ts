@@ -13,10 +13,23 @@ export const balancesStore = proxy<BalancesStore>({
   balances: getBalances(amountsStore.amounts, pricesStore.prices),
 })
 
-//Cannot subscribeKey to a ProxyMap
+// ProxyMap mutations notify before their internal entries are fully updated.
+// Keep normal balance recomputation batched, but clear the derived view
+// synchronously once the amounts store finishes invalidating the old wallet.
 subscribe(amountsStore.amounts, () => {
   balancesStore.balances = getBalances(amountsStore.amounts, pricesStore.prices)
 })
+subscribeKey(
+  amountsStore,
+  "walletRevision",
+  () => {
+    balancesStore.balances = getBalances(
+      amountsStore.amounts,
+      pricesStore.prices,
+    )
+  },
+  true,
+)
 
 subscribeKey(pricesStore, "prices", () => {
   balancesStore.balances = getBalances(amountsStore.amounts, pricesStore.prices)

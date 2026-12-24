@@ -268,6 +268,10 @@ describe("curated EVM fallback", () => {
     expect(resolveRpcUrls(122, "https://custom.rpc.test", overrides)).toEqual([
       "https://custom.rpc.test",
     ])
+    expect(resolveRpcUrls(122, undefined, overrides)).toEqual([
+      DEFAULT_EVM_RPC_FALLBACKS[122][0],
+      "https://custom.rpc.test",
+    ])
     expect(resolveRpcUrls(50, undefined, overrides)).toEqual(
       DEFAULT_EVM_RPC_FALLBACKS[50],
     )

@@ -149,11 +149,11 @@ export function resolveRpcUrls(
     }
     throw new Error(`Invalid primary RPC configured for chain ${chainId}`)
   }
+  const defaults =
+    DEFAULT_EVM_RPC_FALLBACKS[chainId] ?? chain.rpcUrls.default.http
   const candidates = [
-    explicitPrimary,
-    ...(configuredFallbacks[chainId] ??
-      DEFAULT_EVM_RPC_FALLBACKS[chainId] ??
-      chain.rpcUrls.default.http),
+    explicitPrimary || defaults[0],
+    ...(configuredFallbacks[chainId] ?? defaults),
   ]
     .map(httpsRpcUrl)
     .filter((url): url is string => url !== undefined)
