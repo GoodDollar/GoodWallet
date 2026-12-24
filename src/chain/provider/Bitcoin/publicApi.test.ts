@@ -19,7 +19,7 @@ vi.mock("@/hooks/useTokenBalances/NormalizedAddressMap", () => ({
 import { BITCOIN_FAMILY, DOGE_FAMILY } from "@/chain/types"
 import { TxDirection } from "@/hooks/useLedger/types"
 
-import { getBitcoinProvider } from "./bitcoinProvider"
+import { getBitcoinProvider, UncertainBroadcastError } from "./bitcoinProvider"
 import {
   broadcastPublicUtxoTx,
   fetchPublicRawTxHex,
@@ -267,6 +267,59 @@ describe("Bitcoin & Dogecoin public API helpers with backend fallback", () => {
     expect(await dogeProvider.broadcastTransaction("01000000")).toBe("aabbccdd")
   })
 
+  it("returns undefined from BlockCypher history when next_inputs or next_outputs is present", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        txs: [
+          {
+            hash: "truncated-tx",
+            confirmed: "2023-11-14T22:13:20Z",
+            next_inputs:
+              "https://api.blockcypher.com/v1/doge/main/txs/truncated-tx?instart=20",
+            inputs: [],
+            outputs: [],
+          },
+        ],
+      }),
+    })
+
+    expect(
+      await fetchPublicUtxoHistory(DOGE_FAMILY, "doge-addr"),
+    ).toBeUndefined()
+  })
+
+  it("throws UncertainBroadcastError when public broadcast is uncertain and status is unavailable", async () => {
+    const sampleTx = new Transaction()
+    sampleTx.version = 2
+    sampleTx.addInput(Buffer.alloc(32, 2), 0)
+    sampleTx.addOutput(
+      Buffer.from(`0014${"00".repeat(20)}`, "hex"),
+      BigInt(1000),
+    )
+    const sampleHex = sampleTx.toHex()
+    const sampleTxId = sampleTx.getId()
+
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/txs/push")) {
+        throw new Error("network timeout")
+      }
+      if (url === "/api/chains/DOGE/transactions/broadcast") {
+        return { ok: false, status: 500 }
+      }
+      return { ok: false, status: 404 }
+    })
+
+    const dogeProvider = getBitcoinProvider(DOGE_FAMILY)
+    await expect(dogeProvider.broadcastTransaction(sampleHex)).rejects.toEqual(
+      expect.objectContaining({
+        name: "UncertainBroadcastError",
+        txid: sampleTxId,
+      }),
+    )
+    expect(UncertainBroadcastError).toBeDefined()
+  })
+
   it("checks confirmation status via public API first and falls back to backend in order", async () => {
     const calledUrls: string[] = []
     fetchMock.mockImplementation(async (url: string) => {
@@ -281,8 +334,8 @@ describe("Bitcoin & Dogecoin public API helpers with backend fallback", () => {
     })
 
     expect(await isTransactionConfirmed("tx-1", BITCOIN_FAMILY)).toBe(true)
-    expect(calledUrls[0]).toBe("https://mempool.space/api/tx/tx-1/status")
-    expect(calledUrls[1]).toBe("https://blockstream.info/api/tx/tx-1/status")
+    expect(calledUrls[0]).toBe("https://mempool.space/api/tx/tx-1")
+    expect(calledUrls[1]).toBe("https://blockstream.info/api/tx/tx-1")
     expect(calledUrls[2]).toBe(
       "https://api.blockcypher.com/v1/btc/main/txs/tx-1",
     )

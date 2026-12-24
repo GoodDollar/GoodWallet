@@ -346,6 +346,8 @@ const fetchBlockCypherHistory = async (
         hash?: string
         confirmed?: string
         received?: string
+        next_inputs?: string
+        next_outputs?: string
         inputs?: { addresses?: string[]; output_value?: number }[]
         outputs?: { addresses?: string[]; value?: number }[]
       }[]
@@ -359,6 +361,14 @@ const fetchBlockCypherHistory = async (
     const txs: Tx[] = []
 
     for (const item of data.txs) {
+      if (item?.next_inputs || item?.next_outputs) {
+        logPublicFallback(
+          "history",
+          baseUrl,
+          "truncated tx (next_inputs/next_outputs)",
+        )
+        return undefined
+      }
       if (
         typeof item?.hash !== "string" ||
         !item.hash ||
@@ -864,7 +874,9 @@ const fetchEsploraTxConfirmed = async (
   txHash: string,
 ): Promise<boolean | undefined> => {
   try {
-    const result = await readJsonWithTimeout(`${baseUrl}/tx/${txHash}/status`, {
+    // Use /tx/:txid instead of /tx/:txid/status so unknown txids return 404 -> undefined
+    // rather than { confirmed: false }.
+    const result = await readJsonWithTimeout(`${baseUrl}/tx/${txHash}`, {
       headers: { Accept: "application/json" },
     })
     if (!result.ok) {
@@ -872,8 +884,10 @@ const fetchEsploraTxConfirmed = async (
       return undefined
     }
 
-    const data = result.data as { confirmed?: boolean }
-    return typeof data.confirmed === "boolean" ? data.confirmed : undefined
+    const data = result.data as { status?: { confirmed?: boolean } }
+    return typeof data.status?.confirmed === "boolean"
+      ? data.status.confirmed
+      : undefined
   } catch (error) {
     logPublicFallback("tx-status", baseUrl, error)
     return undefined

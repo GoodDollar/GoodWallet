@@ -1,4 +1,4 @@
-import { address, networks, Psbt } from "bitcoinjs-lib"
+import { address, networks, Psbt, Transaction } from "bitcoinjs-lib"
 import { toOutputScript } from "bitcoinjs-lib/src/address"
 import { type FixedNumber, formatUnits, parseUnits } from "ethers/utils"
 
@@ -68,6 +68,18 @@ const getTxType = (family: SUPPORTED_UTXO_FAMILIES) => {
       return "legacy"
     default:
       throw new Error(`Unsupported family: ${family}`)
+  }
+}
+
+export class UncertainBroadcastError extends Error {
+  readonly txid: string
+
+  constructor(txid: string, family: SUPPORTED_UTXO_FAMILIES) {
+    super(
+      `Broadcast status unknown for transaction ${txid} on ${family}; check transaction status before retrying`,
+    )
+    this.name = "UncertainBroadcastError"
+    this.txid = txid
   }
 }
 
@@ -174,10 +186,9 @@ export const getBitcoinProvider = (
       const amountRequiredSats =
         amountSats + BigInt(Math.ceil(indicativeNetworkFeeSats))
 
-      let unspentUtxos = await fetchPublicUtxos(family, fromAddress)
-      if (!unspentUtxos || unspentUtxos.length === 0) {
+      const fetchBackendUtxos = async (requiredSats: bigint) => {
         const params = new URLSearchParams({
-          totalValueBtc: formatUnits(amountRequiredSats, 8),
+          totalValueBtc: formatUnits(requiredSats, 8),
         })
         const fullUrl = `/api/chains/${family}/addresses/${fromAddress}/utxos?${params}`
 
@@ -188,110 +199,181 @@ export const getBitcoinProvider = (
             "Content-Type": "application/json",
           },
         })
-        unspentUtxos = await res.json()
+        return res.json()
+      }
+
+      const sortUtxosLargestFirst = <T extends { value: string | number }>(
+        utxos: T[],
+      ) =>
+        [...utxos].sort((a, b) => {
+          const diff =
+            parseUnits(b.value.toString(), 8) -
+            parseUnits(a.value.toString(), 8)
+          return diff > BigInt(0) ? 1 : diff < BigInt(0) ? -1 : 0
+        })
+
+      const populatePsbtInputs = async (
+        targetPsbt: Psbt,
+        utxos: {
+          address: string
+          txHash: string
+          index: number
+          value: string | number
+        }[],
+      ): Promise<bigint> => {
+        let totalValueSats = BigInt(0)
+        const expectedLegacyScript =
+          txType === "legacy"
+            ? address.toOutputScript(fromAddress, network)
+            : undefined
+
+        for (const utxo of sortUtxosLargestFirst(utxos)) {
+          const currentRequiredSats =
+            targetPsbt.inputCount > 0
+              ? amountSats +
+                BigInt(
+                  Math.ceil(
+                    calculateTransactionSizeBytes(targetPsbt.inputCount, 2) *
+                      feePerByteSats,
+                  ),
+                )
+              : amountRequiredSats
+          if (totalValueSats >= currentRequiredSats) {
+            break
+          }
+          const utxoValueSats = parseUnits(utxo.value.toString(), 8)
+
+          switch (txType) {
+            case "legacy": {
+              let rawTx = await fetchPublicRawTxHex(family, utxo.txHash)
+              if (!rawTx) {
+                const res = await fetch(
+                  `/api/chains/${family}/transactions/${utxo.txHash}`,
+                  {
+                    method: "GET",
+                    headers: {
+                      Accept: "application/json",
+                    },
+                  },
+                )
+                rawTx = await res.json()
+              }
+              if (typeof rawTx !== "string") {
+                throw new Error(
+                  `Failed to fetch raw transaction ${utxo.txHash}`,
+                )
+              }
+
+              // Verify claimed value and script against the raw transaction before counting the input
+              const parsedPrevTx = Transaction.fromHex(rawTx)
+              const prevOut = parsedPrevTx.outs[utxo.index]
+              if (
+                !prevOut ||
+                prevOut.value !== utxoValueSats ||
+                !expectedLegacyScript ||
+                !Buffer.from(prevOut.script).equals(expectedLegacyScript)
+              ) {
+                throw new Error(
+                  `Raw transaction output mismatch for ${utxo.txHash}:${utxo.index}`,
+                )
+              }
+
+              targetPsbt.addInput({
+                hash: utxo.txHash,
+                index: utxo.index,
+                nonWitnessUtxo: Buffer.from(rawTx, "hex"),
+              })
+              break
+            }
+            case "segwit": {
+              const witnessUtxoScript = address.toOutputScript(
+                utxo.address,
+                network,
+              )
+              targetPsbt.addInput({
+                hash: utxo.txHash,
+                index: utxo.index,
+                witnessUtxo: {
+                  script: witnessUtxoScript,
+                  value: utxoValueSats,
+                },
+              })
+              break
+            }
+          }
+
+          totalValueSats += utxoValueSats
+        }
+
+        return totalValueSats
+      }
+
+      let usedBackendFallback = false
+      let unspentUtxos = await fetchPublicUtxos(family, fromAddress)
+      if (!unspentUtxos || unspentUtxos.length === 0) {
+        usedBackendFallback = true
+        unspentUtxos = await fetchBackendUtxos(amountRequiredSats)
       }
 
       if (!Array.isArray(unspentUtxos)) {
         throw new Error("Failed to fetch unspent UTXOs")
       }
 
-      // Sort largest-first so tiny/dust UTXOs don't inflate fees ahead of sufficient inputs
-      unspentUtxos = [...unspentUtxos].sort((a, b) => {
-        const diff =
-          parseUnits(b.value.toString(), 8) - parseUnits(a.value.toString(), 8)
-        return diff > BigInt(0) ? 1 : diff < BigInt(0) ? -1 : 0
-      })
+      let activePsbt = psbt
+      let totalValueSats = await populatePsbtInputs(activePsbt, unspentUtxos)
 
-      //Add Inputs
-      let totalValueSats = BigInt(0)
-      for (const utxo of unspentUtxos) {
-        const currentRequiredSats =
-          psbt.inputCount > 0
-            ? amountSats +
-              BigInt(
-                Math.ceil(
-                  calculateTransactionSizeBytes(psbt.inputCount, 2) *
-                    feePerByteSats,
-                ),
-              )
-            : amountRequiredSats
-        if (totalValueSats >= currentRequiredSats) {
-          break
-        }
-        const utxoValueSats = parseUnits(utxo.value.toString(), 8)
-        totalValueSats += utxoValueSats
+      let networkFeeSats = BigInt(
+        Math.ceil(
+          calculateTransactionSizeBytes(activePsbt.inputCount, 2) *
+            feePerByteSats,
+        ),
+      )
 
-        switch (txType) {
-          case "legacy": {
-            let rawTx = await fetchPublicRawTxHex(family, utxo.txHash)
-            if (!rawTx) {
-              const res = await fetch(
-                `/api/chains/${family}/transactions/${utxo.txHash}`,
-                {
-                  method: "GET",
-                  headers: {
-                    Accept: "application/json",
-                  },
-                },
-              )
-              rawTx = await res.json()
-            }
-            if (typeof rawTx !== "string") {
-              throw new Error(`Failed to fetch raw transaction ${utxo.txHash}`)
-            }
-
-            psbt.addInput({
-              hash: utxo.txHash,
-              index: utxo.index,
-              nonWitnessUtxo: Buffer.from(rawTx, "hex"),
-            })
-            break
-          }
-          case "segwit": {
-            const witnessUtxoScript = address.toOutputScript(
-              utxo.address,
-              network,
-            )
-            psbt.addInput({
-              hash: utxo.txHash,
-              index: utxo.index,
-              witnessUtxo: {
-                script: witnessUtxoScript,
-                value: utxoValueSats,
-              },
-            })
-            break
-          }
+      // Backend fallback initially targets a 2-input fee; retry once sized for actual input count
+      if (
+        usedBackendFallback &&
+        totalValueSats < amountSats + networkFeeSats &&
+        activePsbt.inputCount > 2
+      ) {
+        const retriedUtxos = await fetchBackendUtxos(
+          amountSats + networkFeeSats,
+        )
+        if (
+          Array.isArray(retriedUtxos) &&
+          retriedUtxos.length > unspentUtxos.length
+        ) {
+          activePsbt = new Psbt({ network })
+          totalValueSats = await populatePsbtInputs(activePsbt, retriedUtxos)
+          networkFeeSats = BigInt(
+            Math.ceil(
+              calculateTransactionSizeBytes(activePsbt.inputCount, 2) *
+                feePerByteSats,
+            ),
+          )
         }
       }
 
-      const transactionSizeBytes = calculateTransactionSizeBytes(
-        psbt.inputCount,
-        2,
-      )
-
-      const networkFeeSats = BigInt(
-        Math.ceil(transactionSizeBytes * feePerByteSats),
-      )
       if (totalValueSats < amountSats + networkFeeSats) {
-        throw new Error("Insufficient funds")
+        throw new Error(
+          `Insufficient funds to cover amount plus fee (${networkFeeSats} sats required)`,
+        )
       }
       const changeSats = totalValueSats - amountSats - networkFeeSats
 
       //Add Outpus
-      psbt.addOutput({
+      activePsbt.addOutput({
         address: toAddress,
         value: amountSats,
       })
 
       //Else it's added as additional network Fee
       if (changeSats > getDustAmount(family)) {
-        psbt.addOutput({
+        activePsbt.addOutput({
           address: fromAddress,
           value: changeSats,
         })
       }
-      return psbt
+      return activePsbt
     },
 
     broadcastTransaction: async (txHex) => {
@@ -333,12 +415,15 @@ export const getBitcoinProvider = (
         }
       }
 
-      // If a public relay may already have accepted the tx, reconcile via status lookup
-      // and retain expectedTxId only when a relay reports a known status (true or false).
+      // If a public relay may already have accepted the tx, reconcile via status lookup.
+      // Return expectedTxId only when a relay reports a known status (true or false);
+      // otherwise throw UncertainBroadcastError to keep unknown outcome distinct from failure.
       if (!txid && publicAttempt.uncertain && expectedTxId) {
         const status = await fetchPublicTxConfirmed(family, expectedTxId)
         if (status !== undefined) {
           txid = expectedTxId
+        } else {
+          throw new UncertainBroadcastError(expectedTxId, family)
         }
       }
 
