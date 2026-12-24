@@ -3,10 +3,12 @@ import type { Hash, Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { describe, expect, it, vi } from "vitest"
 
+import { BroadcastOutcomeUnknownError } from "./errors"
 import {
   BROADCAST_PROBE_DELAYS_MS,
   isAlreadyKnownError,
   isDefiniteRejectionError,
+  isNonceUsedError,
   isStaleNonceError,
   recoverBroadcastHash,
   retryOnStaleNonce,
@@ -53,6 +55,29 @@ describe("isStaleNonceError", () => {
     new Error("Known transaction"),
   ])("never treats an accepted transaction as retryable: %o", (error) => {
     expect(isStaleNonceError(error)).toBe(false)
+  })
+})
+
+describe("isNonceUsedError", () => {
+  it.each([
+    new Error("nonce too low"),
+    new Error("nonce too low: next nonce 8, tx nonce 7"),
+    { code: "NONCE_EXPIRED", message: "nonce has already been used" },
+    { shortMessage: "failed", cause: { details: "Nonce too low" } },
+  ])("matches %o", (error) => {
+    expect(isNonceUsedError(error)).toBe(true)
+  })
+
+  // Another transaction with that nonce is still pending, or the node holds these bytes: the nonce is not used yet.
+  it.each([
+    new Error("replacement transaction underpriced"),
+    { code: "REPLACEMENT_UNDERPRICED", message: "replacement fee too low" },
+    new Error("already known"),
+    new Error("failed to fetch"),
+    null,
+    undefined,
+  ])("ignores %o", (error) => {
+    expect(isNonceUsedError(error)).toBe(false)
   })
 })
 
@@ -173,11 +198,58 @@ describe("recoverBroadcastHash", () => {
     ).resolves.toBeUndefined()
   })
 
-  it("treats a failed lookup as not known", async () => {
+  it("after a stale-nonce error a failed lookup is no answer: it asks again before clearing a new signature", async () => {
+    const wait = vi.fn(async (_ms: number) => {})
+    const isKnown = vi
+      .fn<(hash: Hash) => Promise<boolean>>()
+      .mockRejectedValueOnce(new Error("HTTP request failed"))
+      .mockResolvedValueOnce(false)
     await expect(
-      recoverBroadcastHash(SIGNED_TX, new Error("nonce too low"), async () => {
-        throw new Error("HTTP request failed")
+      recoverBroadcastHash(SIGNED_TX, new Error("nonce too low"), isKnown, {
+        wait,
       }),
+    ).resolves.toBeUndefined()
+    expect(isKnown).toHaveBeenCalledTimes(2)
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([
+      BROADCAST_PROBE_DELAYS_MS[1],
+    ])
+  })
+
+  it("after a stale-nonce error a later lookup still finds a transaction that is live", async () => {
+    const isKnown = vi
+      .fn<(hash: Hash) => Promise<boolean>>()
+      .mockRejectedValueOnce(new Error("HTTP request failed"))
+      .mockResolvedValueOnce(true)
+    await expect(
+      recoverBroadcastHash(SIGNED_TX, new Error("nonce too low"), isKnown, {
+        wait: noWait,
+      }),
+    ).resolves.toBe(hash)
+  })
+
+  it("never clears a second signature when no lookup answers after a stale-nonce error", async () => {
+    const cause = new Error("nonce too low")
+    const isKnown = vi.fn(async (_hash: Hash): Promise<boolean> => {
+      throw new Error("HTTP request failed")
+    })
+    const error = await recoverBroadcastHash(SIGNED_TX, cause, isKnown, {
+      wait: noWait,
+    }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError)
+    expect(error).toMatchObject({ hash, cause })
+    expect(isKnown).toHaveBeenCalledTimes(BROADCAST_PROBE_DELAYS_MS.length)
+  })
+
+  it("counts a failed lookup as not known after an error that is not retried", async () => {
+    await expect(
+      recoverBroadcastHash(
+        SIGNED_TX,
+        new Error("failed to fetch"),
+        async () => {
+          throw new Error("HTTP request failed")
+        },
+        { wait: noWait },
+      ),
     ).resolves.toBeUndefined()
   })
 
@@ -358,6 +430,28 @@ describe("retryOnStaleNonce", () => {
     expect(recover).toHaveBeenCalledTimes(1)
     expect(onRetry).toHaveBeenCalledTimes(1)
     expect(broadcast).toHaveBeenCalledTimes(2)
+  })
+
+  it("signs nothing more when recovery cannot tell: its rejection is the result", async () => {
+    const unknown = new BroadcastOutcomeUnknownError(
+      signedTransactionHash(SIGNED_TX),
+      new Error("nonce too low"),
+    )
+    const onRetry = vi.fn()
+    const broadcast = vi.fn<(attempt: number) => Promise<string>>(async () => {
+      throw new Error("nonce too low")
+    })
+    await expect(
+      retryOnStaleNonce(broadcast, {
+        wait: noWait,
+        onRetry,
+        recover: async () => {
+          throw unknown
+        },
+      }),
+    ).rejects.toBe(unknown)
+    expect(broadcast).toHaveBeenCalledTimes(1)
+    expect(onRetry).not.toHaveBeenCalled()
   })
 
   it("recovers a live transaction after a non-retryable error instead of rethrowing", async () => {
