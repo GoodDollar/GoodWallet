@@ -282,6 +282,43 @@ describe("unshieldWithRecovery: provisional record from the broadcast", () => {
     expect(stored()[0].unwrapRequestId).toBeUndefined()
   })
 
+  it("saves the signed hash when the broadcast outcome is unknown: the request may have been accepted", async () => {
+    const { unshieldWithRecovery, BroadcastOutcomeUnknownError } = await load()
+    // The broadcast call failed, so the client never reported a broadcast.
+    const { client, fail } = unshieldingClient({
+      broadcast: false,
+      reportRequest: false,
+    })
+
+    const result = unshieldWithRecovery(client, TOKEN, 25n)
+    await Promise.resolve()
+    expect(stored()).toEqual([])
+    fail(new BroadcastOutcomeUnknownError(HASH, new Error("failed to fetch")))
+
+    await expect(result).rejects.toThrow("failed to fetch")
+    expect(stored()).toEqual([
+      {
+        confidential: TOKEN.confidential,
+        hash: HASH,
+        createdAt: expect.any(Number),
+      },
+    ])
+  })
+
+  it("saves nothing for a failure before anything was signed", async () => {
+    const { unshieldWithRecovery } = await load()
+    const { client, fail } = unshieldingClient({
+      broadcast: false,
+      reportRequest: false,
+    })
+
+    const result = unshieldWithRecovery(client, TOKEN, 25n)
+    fail(new Error("user rejected the request"))
+
+    await expect(result).rejects.toThrow("user rejected")
+    expect(stored()).toEqual([])
+  })
+
   it("upgrades the provisional record in place once the request is confirmed", async () => {
     const { unshieldWithRecovery } = await load()
     const { client, settle } = unshieldingClient()

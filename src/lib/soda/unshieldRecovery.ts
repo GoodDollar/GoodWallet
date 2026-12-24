@@ -25,7 +25,11 @@ import type {
   UnwrapRequestInfo,
 } from "./client"
 import type { BubbleToken } from "./config"
-import { TransactionReplacedError, TransactionRevertedError } from "./errors"
+import {
+  BroadcastOutcomeUnknownError,
+  TransactionReplacedError,
+  TransactionRevertedError,
+} from "./errors"
 import {
   addPendingUnwrap,
   type PendingUnwrap,
@@ -37,8 +41,9 @@ type UnshieldingClient = Pick<SodaClient, "account" | "unshield">
 /**
  * `client.unshield`, with the claim record kept for as long as the payout may still need a claim.
  *
- * - Saved provisionally (hash only) when the request is broadcast (`onBroadcast`), and upgraded in place to the full
- *   record when it is confirmed (`onRequestSubmitted`), before the payout wait.
+ * - Saved provisionally (hash only) when the request is broadcast (`onBroadcast`) or when the broadcast outcome is
+ *   unknown (`BroadcastOutcomeUnknownError`), and upgraded in place to the full record when it is confirmed
+ *   (`onRequestSubmitted`), before the payout wait.
  * - Removed once the payout is settled: `success`, `claimed`, or `failed` (finalized with nothing to pay), and when
  *   no request was made (reverted, replaced, or no `UnwrapRequested` event).
  * - Kept for `parked` and `timeout`, and when a wait itself throws.
@@ -86,6 +91,10 @@ export const unshieldWithRecovery = async (
       e instanceof TransactionReplacedError
     ) {
       forgetProvisional()
+    } else if (e instanceof BroadcastOutcomeUnknownError && !provisional) {
+      // Signed, and possibly accepted although the broadcast call failed: `onBroadcast` never ran, so the hash in
+      // the error is the only trace of a request that may yet park a payout.
+      save({ hash: e.hash })
     }
     throw e
   }
