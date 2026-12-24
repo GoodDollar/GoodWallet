@@ -35,8 +35,8 @@ export class NothingSentError extends Error {
 /**
  * A transaction was signed and handed to the node, the broadcast failed, and the node could not be shown to know the
  * transaction: it may still have been accepted (a lost response, lookups failing in the same outage or answered by a
- * lagging node). `hash` is the hash of the signed bytes; look it up before sending the same call again, since a
- * second confidential transfer is a second payment.
+ * lagging node). `hash` is the hash of the signed bytes; settle it with `SodaClient.ensureBroadcast` (which never
+ * signs) instead of sending the same call again, since a second confidential transfer is a second payment.
  *
  * The message is the broadcast error's own (kept as `cause`), so error copy does not change with the wrapping.
  */
