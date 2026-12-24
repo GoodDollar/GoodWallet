@@ -48,11 +48,15 @@ describe("XRP public account_tx with backend fallback", () => {
     vi.unstubAllGlobals()
   })
 
-  it("parses validated native XRP payments from both tx and tx_json shapes", () => {
+  it("parses validated native XRP payments from both tx and tx_json shapes, honoring tesSUCCESS, delivered_amount, and close_time_iso", () => {
     const txs = parseXrplAccountTransactions(
       [
         {
           validated: true,
+          meta: {
+            TransactionResult: "tesSUCCESS",
+            delivered_amount: "1500000",
+          },
           tx: {
             hash: "hash-1",
             TransactionType: "Payment",
@@ -65,12 +69,25 @@ describe("XRP public account_tx with backend fallback", () => {
         {
           validated: true,
           hash: "hash-2",
+          close_time_iso: "2000-01-01T00:03:20.000Z",
+          meta: { TransactionResult: "tesSUCCESS", delivered_amount: "500000" },
           tx_json: {
             TransactionType: "Payment",
             Account: "receiver",
             Destination: "other",
             DeliverMax: "500000",
-            date: 200,
+          },
+        },
+        {
+          validated: true,
+          meta: { TransactionResult: "tecPATH_DRY", delivered_amount: "0" },
+          tx: {
+            hash: "ignored-failed",
+            TransactionType: "Payment",
+            Account: "sender",
+            Destination: "receiver",
+            Amount: "1000000",
+            date: 250,
           },
         },
         {
@@ -86,6 +103,14 @@ describe("XRP public account_tx with backend fallback", () => {
         },
         {
           validated: true,
+          meta: {
+            TransactionResult: "tesSUCCESS",
+            delivered_amount: {
+              currency: "USD",
+              value: "10",
+              issuer: "issuer",
+            },
+          },
           tx: {
             hash: "ignored-iou",
             TransactionType: "Payment",
@@ -103,7 +128,7 @@ describe("XRP public account_tx with backend fallback", () => {
     expect(txs).toHaveLength(2)
     expect(txs[0]).toMatchObject({
       hash: "hash-1",
-      amount: "2",
+      amount: "1.5",
       timestamp: 946684900,
       txDirection: TxDirection.INCOMING,
     })

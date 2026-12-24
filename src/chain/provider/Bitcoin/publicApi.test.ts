@@ -1,3 +1,4 @@
+import { Transaction } from "bitcoinjs-lib"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/chain/chains", () => ({
@@ -22,7 +23,6 @@ import { getBitcoinProvider } from "./bitcoinProvider"
 import {
   broadcastPublicUtxoTx,
   fetchPublicRawTxHex,
-  fetchPublicTxConfirmed,
   fetchPublicUtxoFee,
   fetchPublicUtxoHistory,
   fetchPublicUtxos,
@@ -140,22 +140,106 @@ describe("Bitcoin & Dogecoin public API helpers with backend fallback", () => {
     ])
   })
 
-  it("fetches raw tx hex and broadcasts via Esplora for BTC", async () => {
+  it("fetches raw tx hex (validated against txid) and broadcasts via Esplora for BTC", async () => {
+    const sampleTx = new Transaction()
+    sampleTx.version = 2
+    sampleTx.addInput(Buffer.alloc(32, 1), 0)
+    sampleTx.addOutput(
+      Buffer.from("0014" + "00".repeat(20), "hex"),
+      BigInt(1000),
+    )
+    const sampleHex = sampleTx.toHex()
+    const sampleTxId = sampleTx.getId()
+
     fetchMock
       .mockResolvedValueOnce({
         ok: true,
-        text: async () => "01000000deadbeef",
+        text: async () => sampleHex,
       })
       .mockResolvedValueOnce({
         ok: true,
-        text: async () => "abcdef0123456789",
+        text: async () => sampleTxId,
       })
 
-    expect(await fetchPublicRawTxHex(BITCOIN_FAMILY, "txhash")).toBe(
-      "01000000deadbeef",
+    expect(await fetchPublicRawTxHex(BITCOIN_FAMILY, sampleTxId)).toBe(
+      sampleHex,
     )
-    expect(await broadcastPublicUtxoTx(BITCOIN_FAMILY, "01000000")).toBe(
-      "abcdef0123456789",
+    expect(await broadcastPublicUtxoTx(BITCOIN_FAMILY, sampleHex)).toBe(
+      sampleTxId,
+    )
+  })
+
+  it("rejects raw tx hex that does not parse to the requested txHash", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      text: async () => "abcd",
+    })
+
+    expect(
+      await fetchPublicRawTxHex(BITCOIN_FAMILY, "deadbeef"),
+    ).toBeUndefined()
+  })
+
+  it("returns undefined from BlockCypher UTXOs when hasMore is true", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        hasMore: true,
+        txrefs: [{ tx_hash: "tx-1", tx_output_n: 0, value: 100000000 }],
+      }),
+    })
+
+    expect(await fetchPublicUtxos(DOGE_FAMILY, "doge-addr")).toBeUndefined()
+  })
+
+  it("keeps coinbase mining reward transactions in history", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        {
+          txid: "coinbase-tx",
+          status: { confirmed: true, block_time: 1700000000 },
+          vin: [{}],
+          vout: [{ scriptpubkey_address: "miner-addr", value: 625_000_000 }],
+        },
+      ],
+    })
+
+    const txs = await fetchPublicUtxoHistory(BITCOIN_FAMILY, "miner-addr")
+    expect(txs).toHaveLength(1)
+    expect(txs?.[0]).toMatchObject({
+      hash: "coinbase-tx",
+      from: "coinbase",
+      to: "miner-addr",
+      amount: "6.25",
+      txDirection: TxDirection.INCOMING,
+    })
+  })
+
+  it("paginates Esplora confirmed history beyond 25 transactions", async () => {
+    const page1 = Array.from({ length: 25 }, (_, i) => ({
+      txid: `tx-p1-${i}`,
+      status: { confirmed: true, block_time: 1700000000 - i },
+      vin: [{ prevout: { scriptpubkey_address: "sender", value: 100_000 } }],
+      vout: [{ scriptpubkey_address: "btc-addr", value: 90_000 }],
+    }))
+    const page2 = Array.from({ length: 10 }, (_, i) => ({
+      txid: `tx-p2-${i}`,
+      status: { confirmed: true, block_time: 1699999000 - i },
+      vin: [{ prevout: { scriptpubkey_address: "sender", value: 100_000 } }],
+      vout: [{ scriptpubkey_address: "btc-addr", value: 90_000 }],
+    }))
+
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => page1 })
+      .mockResolvedValueOnce({ ok: true, json: async () => page2 })
+
+    const txs = await fetchPublicUtxoHistory(BITCOIN_FAMILY, "btc-addr")
+    expect(txs).toHaveLength(35)
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "https://mempool.space/api/address/btc-addr/txs/chain/tx-p1-24",
+      expect.any(Object),
     )
   })
 
@@ -183,16 +267,10 @@ describe("Bitcoin & Dogecoin public API helpers with backend fallback", () => {
     expect(await dogeProvider.broadcastTransaction("01000000")).toBe("aabbccdd")
   })
 
-  it("checks confirmation status via public API first and falls back to backend", async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ confirmed: true }),
-    })
-
-    expect(await fetchPublicTxConfirmed(BITCOIN_FAMILY, "tx-1")).toBe(true)
-
-    fetchMock.mockReset()
+  it("checks confirmation status via public API first and falls back to backend in order", async () => {
+    const calledUrls: string[] = []
     fetchMock.mockImplementation(async (url: string) => {
+      calledUrls.push(url)
       if (url.startsWith("https://")) {
         return { ok: false, status: 500 }
       }
@@ -203,9 +281,11 @@ describe("Bitcoin & Dogecoin public API helpers with backend fallback", () => {
     })
 
     expect(await isTransactionConfirmed("tx-1", BITCOIN_FAMILY)).toBe(true)
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/chains/BTC/transactions/tx-1?verbose=true",
-      expect.any(Object),
+    expect(calledUrls[0]).toBe("https://mempool.space/api/tx/tx-1/status")
+    expect(calledUrls[1]).toBe("https://blockstream.info/api/tx/tx-1/status")
+    expect(calledUrls[2]).toBe(
+      "https://api.blockcypher.com/v1/btc/main/txs/tx-1",
     )
+    expect(calledUrls[3]).toBe("/api/chains/BTC/transactions/tx-1?verbose=true")
   })
 })

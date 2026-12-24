@@ -39,6 +39,11 @@ const isAccountNotFoundError = (error: unknown): boolean => {
 type XrplTxEntry = {
   validated?: boolean
   hash?: string
+  close_time_iso?: string
+  meta?: {
+    TransactionResult?: string
+    delivered_amount?: unknown
+  }
   tx?: Record<string, unknown>
   tx_json?: Record<string, unknown>
 }
@@ -52,6 +57,12 @@ export const parseXrplAccountTransactions = (
 
   for (const entry of transactions) {
     if (entry.validated === false) continue
+    if (
+      entry.meta?.TransactionResult &&
+      entry.meta.TransactionResult !== "tesSUCCESS"
+    ) {
+      continue
+    }
 
     const tx = entry.tx ?? entry.tx_json
     if (!tx || tx.TransactionType !== "Payment") continue
@@ -65,15 +76,39 @@ export const parseXrplAccountTransactions = (
     const account = typeof tx.Account === "string" ? tx.Account : undefined
     const destination =
       typeof tx.Destination === "string" ? tx.Destination : undefined
-    const date = typeof tx.date === "number" ? tx.date : undefined
-    const rawAmount =
-      typeof tx.Amount === "string"
-        ? tx.Amount
-        : typeof tx.DeliverMax === "string"
-          ? tx.DeliverMax
-          : undefined
 
-    if (!hash || !account || !destination || date === undefined || !rawAmount) {
+    let timestamp: number | undefined
+    if (typeof tx.date === "number") {
+      timestamp = tx.date + RIPPLE_EPOCH_OFFSET
+    } else if (typeof entry.close_time_iso === "string") {
+      const parsedMs = Date.parse(entry.close_time_iso)
+      if (Number.isFinite(parsedMs)) {
+        timestamp = Math.floor(parsedMs / 1000)
+      }
+    }
+
+    let rawAmount: string | undefined
+    if (entry.meta && "delivered_amount" in entry.meta) {
+      const delivered = entry.meta.delivered_amount
+      if (typeof delivered === "string" && delivered !== "unavailable") {
+        rawAmount = delivered
+      }
+    } else {
+      rawAmount =
+        typeof tx.Amount === "string"
+          ? tx.Amount
+          : typeof tx.DeliverMax === "string"
+            ? tx.DeliverMax
+            : undefined
+    }
+
+    if (
+      !hash ||
+      !account ||
+      !destination ||
+      timestamp === undefined ||
+      !rawAmount
+    ) {
       continue
     }
 
@@ -81,7 +116,7 @@ export const parseXrplAccountTransactions = (
       chainId,
       hash,
       amount: String(dropsToXrp(rawAmount)),
-      timestamp: date + RIPPLE_EPOCH_OFFSET,
+      timestamp,
       from: account,
       to: destination,
       tokenAddress: XRP_NATIVE_ADDRESS,

@@ -16,6 +16,8 @@ import type { SUPPORTED_UTXO_FAMILIES } from "@/chain/provider/Bitcoin/types"
 
 import type { Tx } from "./types"
 
+const historyRequestSequences = new Map<string, number>()
+
 export const getAllBitcoinTransactions = async (
   family: SUPPORTED_UTXO_FAMILIES,
   address: string,
@@ -23,6 +25,13 @@ export const getAllBitcoinTransactions = async (
   if (!shouldFetchUtxoHistory(family, address)) {
     return getCachedUtxoHistory(family, address)?.txs ?? []
   }
+
+  const seqKey = `${family}:${address}`
+  const requestSeq = (historyRequestSequences.get(seqKey) ?? 0) + 1
+  historyRequestSequences.set(seqKey, requestSeq)
+  const isStale = () =>
+    getUtxoCacheGeneration(family, address) !== requestGeneration ||
+    historyRequestSequences.get(seqKey) !== requestSeq
 
   const requestGeneration = getUtxoCacheGeneration(family, address)
   let balanceEntry = getCachedUtxoBalance(family, address)
@@ -34,7 +43,7 @@ export const getAllBitcoinTransactions = async (
     balanceEntry = await fetchAndCacheUtxoBalance(family, address)
   }
 
-  if (getUtxoCacheGeneration(family, address) !== requestGeneration) {
+  if (isStale()) {
     return getCachedUtxoHistory(family, address)?.txs ?? []
   }
 
@@ -44,7 +53,7 @@ export const getAllBitcoinTransactions = async (
   }
 
   const publicTxs = await fetchPublicUtxoHistory(family, address)
-  if (getUtxoCacheGeneration(family, address) !== requestGeneration) {
+  if (isStale()) {
     return getCachedUtxoHistory(family, address)?.txs ?? []
   }
 
@@ -67,7 +76,7 @@ export const getAllBitcoinTransactions = async (
     },
   )
 
-  if (getUtxoCacheGeneration(family, address) !== requestGeneration) {
+  if (isStale()) {
     return getCachedUtxoHistory(family, address)?.txs ?? []
   }
 
@@ -76,7 +85,7 @@ export const getAllBitcoinTransactions = async (
   }
 
   const tatumTxs = await res.json()
-  if (getUtxoCacheGeneration(family, address) !== requestGeneration) {
+  if (isStale()) {
     return getCachedUtxoHistory(family, address)?.txs ?? []
   }
 

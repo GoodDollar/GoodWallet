@@ -90,25 +90,39 @@ type TokenBalance = z.infer<typeof TokenBalanceSchema>
 type Instruction = z.infer<typeof InstructionSchema>
 type TransactionData = z.infer<typeof TransactionDataSchema>
 
+const SOLANA_RPC_TIMEOUT_MS = 8_000
+
+const fetchSolanaJson = async (rpcUrl: string, body: unknown) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), SOLANA_RPC_TIMEOUT_MS)
+  try {
+    const resp = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+    if (!resp.ok) return null
+    return await resp.json()
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const fetchSigs = async (
   rpcUrl: string,
   address: string,
 ): Promise<SigEntry[] | null> => {
   try {
-    const resp = await fetch(rpcUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getSignaturesForAddress",
-        params: [address, { limit: 50 }],
-      }),
+    const json = await fetchSolanaJson(rpcUrl, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getSignaturesForAddress",
+      params: [address, { limit: 50 }],
     })
+    if (json === null) return null
 
-    if (!resp.ok) return null
-
-    const parsed = SigRespSchema.safeParse(await resp.json())
+    const parsed = SigRespSchema.safeParse(json)
     return parsed.success ? parsed.data.result.filter((tx) => !tx.err) : null
   } catch (error) {
     console.error("Failed to fetch signatures:", error)
@@ -121,23 +135,18 @@ const fetchTx = async (
   signature: string,
 ): Promise<TransactionData | null> => {
   try {
-    const resp = await fetch(rpcUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getTransaction",
-        params: [
-          signature,
-          { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 },
-        ],
-      }),
+    const json = await fetchSolanaJson(rpcUrl, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getTransaction",
+      params: [
+        signature,
+        { encoding: "jsonParsed", maxSupportedTransactionVersion: 0 },
+      ],
     })
+    if (json === null) return null
 
-    if (!resp.ok) return null
-
-    const parsed = TxRespSchema.safeParse(await resp.json())
+    const parsed = TxRespSchema.safeParse(json)
     return parsed.success ? parsed.data.result : null
   } catch (error) {
     console.error("Failed to fetch transaction:", error)

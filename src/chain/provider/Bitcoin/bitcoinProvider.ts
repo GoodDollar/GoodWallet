@@ -20,10 +20,12 @@ import {
   shouldFetchUtxoBalance,
 } from "./balanceCache"
 import {
-  broadcastPublicUtxoTx,
+  broadcastPublicUtxoTxAttempt,
   fetchPublicRawTxHex,
+  fetchPublicTxConfirmed,
   fetchPublicUtxoFee,
   fetchPublicUtxos,
+  getTransactionIdFromHex,
 } from "./publicApi"
 import type { BitcoinProvider, SUPPORTED_UTXO_FAMILIES } from "./types"
 import { isTransactionConfirmed } from "./utils"
@@ -173,7 +175,7 @@ export const getBitcoinProvider = (
         amountSats + BigInt(Math.ceil(indicativeNetworkFeeSats))
 
       let unspentUtxos = await fetchPublicUtxos(family, fromAddress)
-      if (!unspentUtxos) {
+      if (!unspentUtxos || unspentUtxos.length === 0) {
         const params = new URLSearchParams({
           totalValueBtc: formatUnits(amountRequiredSats, 8),
         })
@@ -196,7 +198,17 @@ export const getBitcoinProvider = (
       //Add Inputs
       let totalValueSats = BigInt(0)
       for (const utxo of unspentUtxos) {
-        if (totalValueSats > amountRequiredSats) {
+        const currentRequiredSats =
+          psbt.inputCount > 0
+            ? amountSats +
+              BigInt(
+                Math.ceil(
+                  calculateTransactionSizeBytes(psbt.inputCount, 2) *
+                    feePerByteSats,
+                ),
+              )
+            : amountRequiredSats
+        if (totalValueSats >= currentRequiredSats) {
           break
         }
         const utxoValueSats = parseUnits(utxo.value.toString(), 8)
@@ -246,10 +258,6 @@ export const getBitcoinProvider = (
         }
       }
 
-      if (totalValueSats < amountRequiredSats) {
-        throw new Error("Insufficient funds")
-      }
-
       const transactionSizeBytes = calculateTransactionSizeBytes(
         psbt.inputCount,
         2,
@@ -258,6 +266,9 @@ export const getBitcoinProvider = (
       const networkFeeSats = BigInt(
         Math.ceil(transactionSizeBytes * feePerByteSats),
       )
+      if (totalValueSats < amountSats + networkFeeSats) {
+        throw new Error("Insufficient funds")
+      }
       const changeSats = totalValueSats - amountSats - networkFeeSats
 
       //Add Outpus
@@ -277,21 +288,51 @@ export const getBitcoinProvider = (
     },
 
     broadcastTransaction: async (txHex) => {
-      let txid = await broadcastPublicUtxoTx(family, txHex)
+      const expectedTxId = getTransactionIdFromHex(txHex)
+      const publicAttempt = await broadcastPublicUtxoTxAttempt(
+        family,
+        txHex,
+        expectedTxId,
+      )
+      let txid = publicAttempt.txid
+
       if (!txid) {
-        const resp = await fetch(
-          `/api/chains/${family}/transactions/broadcast`,
-          {
-            method: "POST",
-            headers: {
-              Accept: "application/json",
+        try {
+          const resp = await fetch(
+            `/api/chains/${family}/transactions/broadcast`,
+            {
+              method: "POST",
+              headers: {
+                Accept: "application/json",
+              },
+              body: JSON.stringify({ txData: txHex }),
             },
-            body: JSON.stringify({ txData: txHex }),
-          },
-        )
-        const data = await resp.json()
-        txid = data.txId
+          )
+          if (resp.ok) {
+            const data = (await resp.json()) as { txId?: string }
+            if (
+              typeof data.txId === "string" &&
+              (!expectedTxId ||
+                data.txId.toLowerCase() === expectedTxId.toLowerCase())
+            ) {
+              txid = data.txId
+            }
+          }
+        } catch (error) {
+          console.warn(
+            `[utxo-broadcast] backend fallback failed for ${family}`,
+            error,
+          )
+        }
       }
+
+      // If a public relay may already have accepted the tx, reconcile via status lookup
+      // and retain expectedTxId as pending rather than reporting a definite failure.
+      if (!txid && publicAttempt.uncertain && expectedTxId) {
+        await fetchPublicTxConfirmed(family, expectedTxId)
+        txid = expectedTxId
+      }
+
       if (!txid) {
         throw new Error(`Failed to broadcast transaction for ${family}`)
       }

@@ -1,3 +1,4 @@
+import { Transaction } from "bitcoinjs-lib"
 import { formatUnits } from "ethers"
 
 import {
@@ -17,6 +18,85 @@ import { BITCOIN_NATIVE_ADDRESS } from "@/ethers-utils"
 import { type Tx, TxDirection } from "@/hooks/useLedger/types"
 
 const HEX_REGEX = /^[0-9a-fA-F]+$/
+const PUBLIC_READ_TIMEOUT_MS = 8_000
+const PUBLIC_BROADCAST_TIMEOUT_MS = 15_000
+const ESPLORA_CONFIRMED_PAGE_SIZE = 25
+const UTXO_HISTORY_CONFIRMED_TARGET = 50
+
+const getHostLabel = (url: string): string => {
+  try {
+    return new URL(url).host
+  } catch {
+    return "unknown"
+  }
+}
+
+const logPublicFallback = (
+  operation: string,
+  baseUrl: string,
+  reason: unknown,
+) => {
+  console.warn(
+    `[utxo-public-api] ${operation} failed on ${getHostLabel(baseUrl)}`,
+    reason instanceof Error ? reason.message : reason,
+  )
+}
+
+const fetchWithTimeout = async (
+  url: string,
+  init?: RequestInit,
+  timeoutMs = PUBLIC_READ_TIMEOUT_MS,
+): Promise<Response> => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const readJsonWithTimeout = async (
+  url: string,
+  init?: RequestInit,
+  timeoutMs = PUBLIC_READ_TIMEOUT_MS,
+): Promise<{ ok: true; data: unknown } | { ok: false; status?: number }> => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal })
+    if (!res.ok) return { ok: false, status: res.status }
+    const data = await res.json()
+    return { ok: true, data }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+const readTextWithTimeout = async (
+  url: string,
+  init?: RequestInit,
+  timeoutMs = PUBLIC_READ_TIMEOUT_MS,
+): Promise<{ ok: true; text: string } | { ok: false; status?: number }> => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal })
+    if (!res.ok) return { ok: false, status: res.status }
+    const text = await res.text()
+    return { ok: true, text }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export const getTransactionIdFromHex = (txHex: string): string | undefined => {
+  try {
+    return Transaction.fromHex(txHex).getId()
+  } catch {
+    return undefined
+  }
+}
 
 export type PublicUtxo = {
   address: string
@@ -93,7 +173,10 @@ export const normalizeUtxoTxToTx = (
   }
 
   const from =
-    uniqueInputs.size > 1 ? "multiple" : uniqueInputs.values().next().value
+    uniqueInputs.size > 1
+      ? "multiple"
+      : (uniqueInputs.values().next().value ??
+        (rawTx.inputs.length > 0 ? "coinbase" : undefined))
   const txDirection = uniqueInputs.has(lowerAddress)
     ? TxDirection.OUTGOING
     : TxDirection.INCOMING
@@ -145,36 +228,84 @@ export const normalizeUtxoTxToTx = (
   }
 }
 
+type EsploraTx = {
+  txid?: string
+  status?: { confirmed?: boolean; block_time?: number }
+  vin?: { prevout?: { scriptpubkey_address?: string; value?: number } }[]
+  vout?: { scriptpubkey_address?: string; value?: number }[]
+}
+
 const fetchEsploraHistory = async (
   baseUrl: string,
   family: SUPPORTED_UTXO_FAMILIES,
   address: string,
 ): Promise<Tx[] | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/address/${address}/txs`, {
-      headers: { Accept: "application/json" },
-    })
-    if (!res.ok) return undefined
+    const firstPage = await readJsonWithTimeout(
+      `${baseUrl}/address/${address}/txs`,
+      { headers: { Accept: "application/json" } },
+    )
+    if (!firstPage.ok) {
+      logPublicFallback("history", baseUrl, `HTTP ${firstPage.status}`)
+      return undefined
+    }
+    if (!Array.isArray(firstPage.data)) {
+      logPublicFallback("history", baseUrl, "invalid payload")
+      return undefined
+    }
 
-    const data = (await res.json()) as unknown
-    if (!Array.isArray(data)) return undefined
+    const allItems: EsploraTx[] = [...(firstPage.data as EsploraTx[])]
+    let confirmedCount = allItems.filter(
+      (item) => item.status?.confirmed === true,
+    ).length
+    let lastConfirmedTxid = [...allItems]
+      .reverse()
+      .find((item) => item.status?.confirmed === true && item.txid)?.txid
+    let lastPageCount = confirmedCount
+
+    // Esplora returns at most 25 confirmed txs per page; paginate to match backend window (50)
+    while (
+      confirmedCount < UTXO_HISTORY_CONFIRMED_TARGET &&
+      lastPageCount >= ESPLORA_CONFIRMED_PAGE_SIZE &&
+      lastConfirmedTxid
+    ) {
+      const nextPage = await readJsonWithTimeout(
+        `${baseUrl}/address/${address}/txs/chain/${lastConfirmedTxid}`,
+        { headers: { Accept: "application/json" } },
+      )
+      if (!nextPage.ok || !Array.isArray(nextPage.data)) {
+        logPublicFallback(
+          "history-page",
+          baseUrl,
+          nextPage.ok ? "invalid payload" : `HTTP ${nextPage.status}`,
+        )
+        return undefined
+      }
+
+      const pageItems = nextPage.data as EsploraTx[]
+      if (pageItems.length === 0) break
+
+      allItems.push(...pageItems)
+      lastPageCount = pageItems.length
+      confirmedCount += pageItems.length
+      lastConfirmedTxid = pageItems[pageItems.length - 1]?.txid
+    }
 
     const nowSec = Math.floor(Date.now() / 1000)
+    const seen = new Set<string>()
     const txs: Tx[] = []
 
-    for (const item of data as {
-      txid?: string
-      status?: { block_time?: number }
-      vin?: { prevout?: { scriptpubkey_address?: string; value?: number } }[]
-      vout?: { scriptpubkey_address?: string; value?: number }[]
-    }[]) {
+    for (const item of allItems) {
       if (
-        !item?.txid ||
+        typeof item?.txid !== "string" ||
+        !item.txid ||
+        seen.has(item.txid) ||
         !Array.isArray(item.vin) ||
         !Array.isArray(item.vout)
       ) {
         continue
       }
+      seen.add(item.txid)
 
       const normalized = normalizeUtxoTxToTx(
         {
@@ -203,7 +334,8 @@ const fetchEsploraHistory = async (
     }
 
     return txs
-  } catch {
+  } catch (error) {
+    logPublicFallback("history", baseUrl, error)
     return undefined
   }
 }
@@ -214,12 +346,16 @@ const fetchBlockCypherHistory = async (
   address: string,
 ): Promise<Tx[] | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/addrs/${address}/full?limit=50`, {
-      headers: { Accept: "application/json" },
-    })
-    if (!res.ok) return undefined
+    const result = await readJsonWithTimeout(
+      `${baseUrl}/addrs/${address}/full?limit=50`,
+      { headers: { Accept: "application/json" } },
+    )
+    if (!result.ok) {
+      logPublicFallback("history", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as {
+    const data = result.data as {
       txs?: {
         hash?: string
         confirmed?: string
@@ -228,14 +364,18 @@ const fetchBlockCypherHistory = async (
         outputs?: { addresses?: string[]; value?: number }[]
       }[]
     }
-    if (!Array.isArray(data?.txs)) return undefined
+    if (!Array.isArray(data?.txs)) {
+      logPublicFallback("history", baseUrl, "invalid payload")
+      return undefined
+    }
 
     const nowSec = Math.floor(Date.now() / 1000)
     const txs: Tx[] = []
 
     for (const item of data.txs) {
       if (
-        !item?.hash ||
+        typeof item?.hash !== "string" ||
+        !item.hash ||
         !Array.isArray(item.inputs) ||
         !Array.isArray(item.outputs)
       ) {
@@ -271,7 +411,8 @@ const fetchBlockCypherHistory = async (
     }
 
     return txs
-  } catch {
+  } catch (error) {
+    logPublicFallback("history", baseUrl, error)
     return undefined
   }
 }
@@ -299,12 +440,15 @@ const fetchMempoolFee = async (
   baseUrl: string,
 ): Promise<PublicNetworkFee | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/v1/fees/recommended`, {
+    const result = await readJsonWithTimeout(`${baseUrl}/v1/fees/recommended`, {
       headers: { Accept: "application/json" },
     })
-    if (!res.ok) return undefined
+    if (!result.ok) {
+      logPublicFallback("fee", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as {
+    const data = result.data as {
       fastestFee?: number
       halfHourFee?: number
       hourFee?: number
@@ -319,7 +463,8 @@ const fetchMempoolFee = async (
           ? data.fastestFee
           : data.halfHourFee,
     }
-  } catch {
+  } catch (error) {
+    logPublicFallback("fee", baseUrl, error)
     return undefined
   }
 }
@@ -328,12 +473,15 @@ const fetchBlockstreamFee = async (
   baseUrl: string,
 ): Promise<PublicNetworkFee | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/fee-estimates`, {
+    const result = await readJsonWithTimeout(`${baseUrl}/fee-estimates`, {
       headers: { Accept: "application/json" },
     })
-    if (!res.ok) return undefined
+    if (!result.ok) {
+      logPublicFallback("fee", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as Record<string, number>
+    const data = result.data as Record<string, number>
     const medium = data["3"] ?? data["6"] ?? data["1"]
     if (typeof medium !== "number" || !Number.isFinite(medium)) {
       return undefined
@@ -342,7 +490,8 @@ const fetchBlockstreamFee = async (
     const fast = typeof data["1"] === "number" ? data["1"] : medium
 
     return { slow, medium, fast }
-  } catch {
+  } catch (error) {
+    logPublicFallback("fee", baseUrl, error)
     return undefined
   }
 }
@@ -351,12 +500,15 @@ const fetchBlockCypherFee = async (
   baseUrl: string,
 ): Promise<PublicNetworkFee | undefined> => {
   try {
-    const res = await fetch(baseUrl, {
+    const result = await readJsonWithTimeout(baseUrl, {
       headers: { Accept: "application/json" },
     })
-    if (!res.ok) return undefined
+    if (!result.ok) {
+      logPublicFallback("fee", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as {
+    const data = result.data as {
       low_fee_per_kb?: number
       medium_fee_per_kb?: number
       high_fee_per_kb?: number
@@ -374,7 +526,8 @@ const fetchBlockCypherFee = async (
         : medium
 
     return { slow, medium, fast }
-  } catch {
+  } catch (error) {
+    logPublicFallback("fee", baseUrl, error)
     return undefined
   }
 }
@@ -405,12 +558,16 @@ const fetchEsploraUtxos = async (
   address: string,
 ): Promise<PublicUtxo[] | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/address/${address}/utxo`, {
-      headers: { Accept: "application/json" },
-    })
-    if (!res.ok) return undefined
+    const result = await readJsonWithTimeout(
+      `${baseUrl}/address/${address}/utxo`,
+      { headers: { Accept: "application/json" } },
+    )
+    if (!result.ok) {
+      logPublicFallback("utxos", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as unknown
+    const data = result.data
     if (!Array.isArray(data)) return undefined
 
     const utxos: PublicUtxo[] = []
@@ -435,7 +592,8 @@ const fetchEsploraUtxos = async (
     }
 
     return utxos
-  } catch {
+  } catch (error) {
+    logPublicFallback("utxos", baseUrl, error)
     return undefined
   }
 }
@@ -445,12 +603,17 @@ const fetchBlockCypherUtxos = async (
   address: string,
 ): Promise<PublicUtxo[] | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/addrs/${address}?unspentOnly=true`, {
-      headers: { Accept: "application/json" },
-    })
-    if (!res.ok) return undefined
+    const result = await readJsonWithTimeout(
+      `${baseUrl}/addrs/${address}?unspentOnly=true`,
+      { headers: { Accept: "application/json" } },
+    )
+    if (!result.ok) {
+      logPublicFallback("utxos", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as {
+    const data = result.data as {
+      hasMore?: boolean
       txrefs?: {
         tx_hash?: string
         tx_output_n?: number
@@ -463,6 +626,12 @@ const fetchBlockCypherUtxos = async (
         value?: number
         spent?: boolean
       }[]
+    }
+
+    // Truncated response: let backend fallback perform amount-targeted UTXO selection
+    if (data.hasMore === true) {
+      logPublicFallback("utxos", baseUrl, "truncated (hasMore=true)")
+      return undefined
     }
 
     const refs = [
@@ -491,7 +660,8 @@ const fetchBlockCypherUtxos = async (
     }
 
     return utxos
-  } catch {
+  } catch (error) {
+    logPublicFallback("utxos", baseUrl, error)
     return undefined
   }
 }
@@ -515,19 +685,29 @@ export const fetchPublicUtxos = async (
   return undefined
 }
 
+const isValidRawTxForHash = (hex: string, txHash: string): boolean => {
+  if (!HEX_REGEX.test(hex)) return false
+  const derivedId = getTransactionIdFromHex(hex)
+  return derivedId !== undefined && derivedId === txHash.toLowerCase()
+}
+
 const fetchEsploraRawTxHex = async (
   baseUrl: string,
   txHash: string,
 ): Promise<string | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/tx/${txHash}/hex`, {
+    const result = await readTextWithTimeout(`${baseUrl}/tx/${txHash}/hex`, {
       headers: { Accept: "text/plain" },
     })
-    if (!res.ok) return undefined
+    if (!result.ok) {
+      logPublicFallback("raw-tx", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const hex = (await res.text()).trim()
-    return HEX_REGEX.test(hex) ? hex : undefined
-  } catch {
+    const hex = result.text.trim()
+    return isValidRawTxForHash(hex, txHash) ? hex : undefined
+  } catch (error) {
+    logPublicFallback("raw-tx", baseUrl, error)
     return undefined
   }
 }
@@ -537,15 +717,20 @@ const fetchBlockCypherRawTxHex = async (
   txHash: string,
 ): Promise<string | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/txs/${txHash}?includeHex=true`, {
-      headers: { Accept: "application/json" },
-    })
-    if (!res.ok) return undefined
+    const result = await readJsonWithTimeout(
+      `${baseUrl}/txs/${txHash}?includeHex=true`,
+      { headers: { Accept: "application/json" } },
+    )
+    if (!result.ok) {
+      logPublicFallback("raw-tx", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as { hex?: string }
+    const data = result.data as { hex?: string }
     const hex = data.hex?.trim()
-    return hex && HEX_REGEX.test(hex) ? hex : undefined
-  } catch {
+    return hex && isValidRawTxForHash(hex, txHash) ? hex : undefined
+  } catch (error) {
+    logPublicFallback("raw-tx", baseUrl, error)
     return undefined
   }
 }
@@ -569,65 +754,127 @@ export const fetchPublicRawTxHex = async (
   return undefined
 }
 
+export type PublicBroadcastResult = {
+  txid?: string
+  uncertain: boolean
+}
+
 const broadcastEsploraTx = async (
   baseUrl: string,
   txHex: string,
-): Promise<string | undefined> => {
+  expectedTxId?: string,
+): Promise<PublicBroadcastResult> => {
+  let receivedResponse = false
   try {
-    const res = await fetch(`${baseUrl}/tx`, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: txHex,
-    })
-    if (!res.ok) return undefined
+    const res = await fetchWithTimeout(
+      `${baseUrl}/tx`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: txHex,
+      },
+      PUBLIC_BROADCAST_TIMEOUT_MS,
+    )
+    receivedResponse = true
+    if (!res.ok) {
+      logPublicFallback("broadcast", baseUrl, `HTTP ${res.status}`)
+      return { uncertain: res.status >= 500 }
+    }
 
     const txid = (await res.text()).trim()
-    return HEX_REGEX.test(txid) ? txid : undefined
-  } catch {
-    return undefined
+    if (
+      HEX_REGEX.test(txid) &&
+      (!expectedTxId || txid.toLowerCase() === expectedTxId.toLowerCase())
+    ) {
+      return { txid, uncertain: false }
+    }
+    logPublicFallback("broadcast", baseUrl, "txid mismatch or invalid")
+    return { uncertain: true }
+  } catch (error) {
+    logPublicFallback("broadcast", baseUrl, error)
+    return { uncertain: true || receivedResponse }
   }
 }
 
 const broadcastBlockCypherTx = async (
   baseUrl: string,
   txHex: string,
-): Promise<string | undefined> => {
+  expectedTxId?: string,
+): Promise<PublicBroadcastResult> => {
+  let receivedResponse = false
   try {
-    const res = await fetch(`${baseUrl}/txs/push`, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
+    const res = await fetchWithTimeout(
+      `${baseUrl}/txs/push`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ tx: txHex }),
       },
-      body: JSON.stringify({ tx: txHex }),
-    })
-    if (!res.ok) return undefined
+      PUBLIC_BROADCAST_TIMEOUT_MS,
+    )
+    receivedResponse = true
+    if (!res.ok) {
+      logPublicFallback("broadcast", baseUrl, `HTTP ${res.status}`)
+      return { uncertain: res.status >= 500 }
+    }
 
     const data = (await res.json()) as { tx?: { hash?: string } }
     const txid = data.tx?.hash?.trim()
-    return txid && HEX_REGEX.test(txid) ? txid : undefined
-  } catch {
-    return undefined
+    if (
+      txid &&
+      HEX_REGEX.test(txid) &&
+      (!expectedTxId || txid.toLowerCase() === expectedTxId.toLowerCase())
+    ) {
+      return { txid, uncertain: false }
+    }
+    logPublicFallback("broadcast", baseUrl, "txid mismatch or invalid")
+    return { uncertain: true }
+  } catch (error) {
+    logPublicFallback("broadcast", baseUrl, error)
+    return { uncertain: true || receivedResponse }
   }
+}
+
+export const broadcastPublicUtxoTxAttempt = async (
+  family: SUPPORTED_UTXO_FAMILIES,
+  txHex: string,
+  expectedTxId?: string,
+): Promise<PublicBroadcastResult> => {
+  let uncertain = false
+
+  for (const baseUrl of getEsploraBaseUrls(family)) {
+    const result = await broadcastEsploraTx(baseUrl, txHex, expectedTxId)
+    if (result.txid) {
+      return result
+    }
+    uncertain = uncertain || result.uncertain
+  }
+
+  const blockCypherUrl = getBlockCypherBaseUrl(family)
+  if (blockCypherUrl) {
+    const result = await broadcastBlockCypherTx(
+      blockCypherUrl,
+      txHex,
+      expectedTxId,
+    )
+    if (result.txid) {
+      return result
+    }
+    uncertain = uncertain || result.uncertain
+  }
+
+  return { uncertain }
 }
 
 export const broadcastPublicUtxoTx = async (
   family: SUPPORTED_UTXO_FAMILIES,
   txHex: string,
 ): Promise<string | undefined> => {
-  for (const baseUrl of getEsploraBaseUrls(family)) {
-    const txid = await broadcastEsploraTx(baseUrl, txHex)
-    if (txid) {
-      return txid
-    }
-  }
-
-  const blockCypherUrl = getBlockCypherBaseUrl(family)
-  if (blockCypherUrl) {
-    return broadcastBlockCypherTx(blockCypherUrl, txHex)
-  }
-
-  return undefined
+  const { txid } = await broadcastPublicUtxoTxAttempt(family, txHex)
+  return txid
 }
 
 const fetchEsploraTxConfirmed = async (
@@ -635,14 +882,18 @@ const fetchEsploraTxConfirmed = async (
   txHash: string,
 ): Promise<boolean | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/tx/${txHash}/status`, {
+    const result = await readJsonWithTimeout(`${baseUrl}/tx/${txHash}/status`, {
       headers: { Accept: "application/json" },
     })
-    if (!res.ok) return undefined
+    if (!result.ok) {
+      logPublicFallback("tx-status", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as { confirmed?: boolean }
+    const data = result.data as { confirmed?: boolean }
     return typeof data.confirmed === "boolean" ? data.confirmed : undefined
-  } catch {
+  } catch (error) {
+    logPublicFallback("tx-status", baseUrl, error)
     return undefined
   }
 }
@@ -652,16 +903,20 @@ const fetchBlockCypherTxConfirmed = async (
   txHash: string,
 ): Promise<boolean | undefined> => {
   try {
-    const res = await fetch(`${baseUrl}/txs/${txHash}`, {
+    const result = await readJsonWithTimeout(`${baseUrl}/txs/${txHash}`, {
       headers: { Accept: "application/json" },
     })
-    if (!res.ok) return undefined
+    if (!result.ok) {
+      logPublicFallback("tx-status", baseUrl, `HTTP ${result.status}`)
+      return undefined
+    }
 
-    const data = (await res.json()) as { confirmations?: number }
+    const data = result.data as { confirmations?: number }
     return typeof data.confirmations === "number"
       ? data.confirmations >= 1
       : undefined
-  } catch {
+  } catch (error) {
+    logPublicFallback("tx-status", baseUrl, error)
     return undefined
   }
 }
