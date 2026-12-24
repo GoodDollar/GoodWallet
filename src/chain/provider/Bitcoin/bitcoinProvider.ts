@@ -19,6 +19,12 @@ import {
   getUtxoBalanceValue,
   shouldFetchUtxoBalance,
 } from "./balanceCache"
+import {
+  broadcastPublicUtxoTx,
+  fetchPublicRawTxHex,
+  fetchPublicUtxoFee,
+  fetchPublicUtxos,
+} from "./publicApi"
 import type { BitcoinProvider, SUPPORTED_UTXO_FAMILIES } from "./types"
 import { isTransactionConfirmed } from "./utils"
 
@@ -127,13 +133,15 @@ export const getBitcoinProvider = (
       getAllBitcoinTransactions(family, address),
 
     getNetworkFeeSatsPerByte: async () => {
-      const resp = await fetch(`/api/chains/${family}/fee`, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-        },
-      })
-      const result = await resp.json()
+      const publicFee = await fetchPublicUtxoFee(family)
+      const result =
+        publicFee ??
+        (await fetch(`/api/chains/${family}/fee`, {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+        }).then((resp) => resp.json()))
 
       switch (family) {
         case DOGE_FAMILY:
@@ -164,19 +172,26 @@ export const getBitcoinProvider = (
       const amountRequiredSats =
         amountSats + BigInt(Math.ceil(indicativeNetworkFeeSats))
 
-      const params = new URLSearchParams({
-        totalValueBtc: formatUnits(amountRequiredSats, 8),
-      })
-      const fullUrl = `/api/chains/${family}/addresses/${fromAddress}/utxos?${params}`
+      let unspentUtxos = await fetchPublicUtxos(family, fromAddress)
+      if (!unspentUtxos) {
+        const params = new URLSearchParams({
+          totalValueBtc: formatUnits(amountRequiredSats, 8),
+        })
+        const fullUrl = `/api/chains/${family}/addresses/${fromAddress}/utxos?${params}`
 
-      const res = await fetch(fullUrl, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-      })
-      const unspentUtxos = await res.json()
+        const res = await fetch(fullUrl, {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+        })
+        unspentUtxos = await res.json()
+      }
+
+      if (!Array.isArray(unspentUtxos)) {
+        throw new Error("Failed to fetch unspent UTXOs")
+      }
 
       //Add Inputs
       let totalValueSats = BigInt(0)
@@ -189,16 +204,22 @@ export const getBitcoinProvider = (
 
         switch (txType) {
           case "legacy": {
-            const res = await fetch(
-              `/api/chains/${family}/transactions/${utxo.txHash}`,
-              {
-                method: "GET",
-                headers: {
-                  Accept: "application/json",
+            let rawTx = await fetchPublicRawTxHex(family, utxo.txHash)
+            if (!rawTx) {
+              const res = await fetch(
+                `/api/chains/${family}/transactions/${utxo.txHash}`,
+                {
+                  method: "GET",
+                  headers: {
+                    Accept: "application/json",
+                  },
                 },
-              },
-            )
-            const rawTx = await res.json()
+              )
+              rawTx = await res.json()
+            }
+            if (typeof rawTx !== "string") {
+              throw new Error(`Failed to fetch raw transaction ${utxo.txHash}`)
+            }
 
             psbt.addInput({
               hash: utxo.txHash,
@@ -256,16 +277,26 @@ export const getBitcoinProvider = (
     },
 
     broadcastTransaction: async (txHex) => {
-      const resp = await fetch(`/api/chains/${family}/transactions/broadcast`, {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ txData: txHex }),
-      })
-      const txid = await resp.json()
-      await isTransactionConfirmed(txid.txId, family)
-      return txid.txId
+      let txid = await broadcastPublicUtxoTx(family, txHex)
+      if (!txid) {
+        const resp = await fetch(
+          `/api/chains/${family}/transactions/broadcast`,
+          {
+            method: "POST",
+            headers: {
+              Accept: "application/json",
+            },
+            body: JSON.stringify({ txData: txHex }),
+          },
+        )
+        const data = await resp.json()
+        txid = data.txId
+      }
+      if (!txid) {
+        throw new Error(`Failed to broadcast transaction for ${family}`)
+      }
+      await isTransactionConfirmed(txid, family)
+      return txid
     },
   }
 }

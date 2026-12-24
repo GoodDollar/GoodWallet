@@ -1,6 +1,9 @@
+import { fetchPublicTxConfirmed } from "./publicApi"
+import type { SUPPORTED_UTXO_FAMILIES } from "./types"
+
 export const isTransactionConfirmed = async (
   txHash: string,
-  family: string,
+  family: SUPPORTED_UTXO_FAMILIES,
 ): Promise<boolean> => {
   const confirmationsRequired = 1
   let allowedRetries = 15
@@ -9,22 +12,29 @@ export const isTransactionConfirmed = async (
 
   while (allowedRetries > 0) {
     try {
-      const res = await fetch(
-        `/api/chains/${family}/transactions/${txHash}?verbose=true`,
-        {
-          method: "GET",
-          headers: {
-            Accept: "application/json",
-          },
-        },
-      )
-      if (res.ok) {
-        const parsedResponse = await res.json()
-        if (
-          typeof parsedResponse.confirmations === "number" &&
-          parsedResponse.confirmations >= confirmationsRequired
-        ) {
+      const publicConfirmed = await fetchPublicTxConfirmed(family, txHash)
+      if (publicConfirmed !== undefined) {
+        if (publicConfirmed) {
           return true
+        }
+      } else {
+        const res = await fetch(
+          `/api/chains/${family}/transactions/${txHash}?verbose=true`,
+          {
+            method: "GET",
+            headers: {
+              Accept: "application/json",
+            },
+          },
+        )
+        if (res.ok) {
+          const parsedResponse = await res.json()
+          if (
+            typeof parsedResponse.confirmations === "number" &&
+            parsedResponse.confirmations >= confirmationsRequired
+          ) {
+            return true
+          }
         }
       }
     } catch (error: unknown) {

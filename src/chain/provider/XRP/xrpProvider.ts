@@ -11,11 +11,87 @@ import {
 import { XRP_CHAIN_ID, XRP_TESTNET_CHAIN_ID } from "@/chain/chain-ids"
 import { XRP_FAMILY, XRP_TESTNET_FAMILY } from "@/chain/types"
 import { config } from "@/config"
-import { parseAmount } from "@/ethers-utils"
-import type { Tx } from "@/hooks/useLedger/types"
+import { parseAmount, XRP_NATIVE_ADDRESS } from "@/ethers-utils"
+import { type Tx, TxDirection } from "@/hooks/useLedger/types"
 import { NormalizedAddressMap } from "@/hooks/useTokenBalances/NormalizedAddressMap"
 
 import type { Fees, SUPPORTED_XRP_FAMILIES, XRPProvider } from "./types"
+
+// Ripple epoch starts at 2000-01-01T00:00:00Z (seconds offset from Unix epoch)
+const RIPPLE_EPOCH_OFFSET = 946684800
+
+const isAccountNotFoundError = (error: unknown): boolean => {
+  if (
+    error instanceof Error &&
+    error.message.startsWith("Account not found.")
+  ) {
+    return true
+  }
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "data" in error &&
+    typeof (error as { data?: unknown }).data === "object" &&
+    (error as { data?: { error?: unknown } }).data?.error === "actNotFound"
+  )
+}
+
+type XrplTxEntry = {
+  validated?: boolean
+  hash?: string
+  tx?: Record<string, unknown>
+  tx_json?: Record<string, unknown>
+}
+
+export const parseXrplAccountTransactions = (
+  transactions: XrplTxEntry[],
+  chainId: number,
+  address: string,
+): Tx[] => {
+  const parsed: Tx[] = []
+
+  for (const entry of transactions) {
+    if (entry.validated === false) continue
+
+    const tx = entry.tx ?? entry.tx_json
+    if (!tx || tx.TransactionType !== "Payment") continue
+
+    const hash =
+      typeof entry.hash === "string"
+        ? entry.hash
+        : typeof tx.hash === "string"
+          ? tx.hash
+          : undefined
+    const account = typeof tx.Account === "string" ? tx.Account : undefined
+    const destination =
+      typeof tx.Destination === "string" ? tx.Destination : undefined
+    const date = typeof tx.date === "number" ? tx.date : undefined
+    const rawAmount =
+      typeof tx.Amount === "string"
+        ? tx.Amount
+        : typeof tx.DeliverMax === "string"
+          ? tx.DeliverMax
+          : undefined
+
+    if (!hash || !account || !destination || date === undefined || !rawAmount) {
+      continue
+    }
+
+    parsed.push({
+      chainId,
+      hash,
+      amount: String(dropsToXrp(rawAmount)),
+      timestamp: date + RIPPLE_EPOCH_OFFSET,
+      from: account,
+      to: destination,
+      tokenAddress: XRP_NATIVE_ADDRESS,
+      txDirection:
+        destination === address ? TxDirection.INCOMING : TxDirection.OUTGOING,
+    })
+  }
+
+  return parsed
+}
 
 /**
  * XRP accounts MUST have at least 1 XRP in their balance to be considered active accounts.
@@ -80,17 +156,35 @@ export const getXrpProvider = (family: SUPPORTED_XRP_FAMILIES): XRPProvider => {
     },
     getTransactions: async (chainId, address) => {
       try {
-        const family =
+        await client.connect()
+        const response = await client.request({
+          command: "account_tx",
+          account: address,
+          ledger_index_min: -1,
+          ledger_index_max: -1,
+          limit: 50,
+        })
+        const transactions = response.result
+          .transactions as unknown as XrplTxEntry[]
+        return parseXrplAccountTransactions(transactions, chainId, address)
+      } catch (error) {
+        if (isAccountNotFoundError(error)) {
+          return []
+        }
+        console.warn("xrp public account_tx failed, falling back to API", error)
+      }
+
+      try {
+        const targetFamily =
           chainId === XRP_CHAIN_ID ? XRP_FAMILY : XRP_TESTNET_FAMILY
         const res = await fetch(
-          `/api/chains/${family}/addresses/${address}/history`,
+          `/api/chains/${targetFamily}/addresses/${address}/history`,
         )
         if (res.status === 200) {
           const resParsed = (await res.json()) as Tx[]
           return resParsed
-        } else {
-          return []
         }
+        return []
       } catch (error) {
         console.error(error)
       }
