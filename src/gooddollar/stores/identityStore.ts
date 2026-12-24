@@ -39,6 +39,7 @@ const refresh = async (
   chainId: ChainId,
   address: string | undefined,
   explicit = false,
+  queueIfBusy = explicit,
 ) => {
   if (!address) {
     inFlight.delete(chainId)
@@ -47,10 +48,9 @@ const refresh = async (
   }
   const previous = inFlight.get(chainId)
   if (previous?.address === address) {
-    if (explicit) {
-      previous.queued = true
-      identityStore[chainId] = loadingState
-    }
+    // A user-driven refresh needs a fresh observation, but not a loading reset.
+    if (queueIfBusy) previous.queued = true
+    if (explicit) identityStore[chainId] = loadingState
     return
   }
   if (explicit) identityStore[chainId] = loadingState
@@ -91,7 +91,7 @@ const refresh = async (
 export const refreshIdentityStore = (explicit = true) => {
   const address = sessionState.addresses?.get("EVM")
   for (const chainId of GOODDOLLAR_NETS) {
-    refresh(chainId, address, explicit)
+    refresh(chainId, address, explicit, true)
   }
 }
 

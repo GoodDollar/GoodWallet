@@ -135,6 +135,7 @@ const refresh = async (
   chainId: ChainId,
   address: string | undefined,
   explicit = false,
+  queueIfBusy = explicit,
 ) => {
   if (!address) {
     inFlight.delete(chainId)
@@ -151,10 +152,10 @@ const refresh = async (
   }
   const previous = inFlight.get(chainId)
   if (previous && sameInput(previous, attempt)) {
-    if (explicit) {
-      previous.queued = true
-      claimUBIStore[chainId] = { status: "idle" }
-    }
+    // Preserve the displayed claim for ordinary user refreshes, but discard
+    // the old observation and run one new read after it settles.
+    if (queueIfBusy) previous.queued = true
+    if (explicit) claimUBIStore[chainId] = { status: "idle" }
     return
   }
   // An identity change for the same session invalidates the previous claim
@@ -275,16 +276,20 @@ const refresh = async (
   }
 }
 
-export const refreshUbiStore = (chainId: ChainId | "all", explicit = true) => {
+const refreshChains = (
+  chainId: ChainId | "all",
+  explicit = false,
+  queueIfBusy = explicit,
+) => {
   const address = sessionState.addresses?.get("EVM")
-  if (chainId === "all") {
-    for (const chainId of GOODDOLLAR_NETS) {
-      refresh(chainId, address, explicit)
-    }
-  } else {
-    refresh(chainId, address, explicit)
-  }
+  for (const id of chainId === "all" ? GOODDOLLAR_NETS : [chainId])
+    void refresh(id, address, explicit, queueIfBusy)
 }
+
+// Explicit refreshes invalidate the visible result after claim/sync. Routine
+// page refreshes keep the existing UI, but still queue one observation.
+export const refreshUbiStore = (chainId: ChainId | "all", explicit = true) =>
+  refreshChains(chainId, explicit, true)
 
 subscribeKey(sessionState, "addresses", () => {
   for (const chainId of GOODDOLLAR_NETS) {
@@ -293,9 +298,9 @@ subscribeKey(sessionState, "addresses", () => {
     lastInput.delete(chainId)
     retryAt.delete(chainId)
   }
-  refreshUbiStore("all", false)
+  refreshChains("all")
 })
-subscribe(identityStore, () => refreshUbiStore("all", false))
+subscribe(identityStore, () => refreshChains("all"))
 
 if (typeof window !== "undefined")
   setInterval(() => {
@@ -307,15 +312,15 @@ if (typeof window !== "undefined")
       if (claim.status === "error") {
         const nextRetry = retryAt.get(chainId)
         if (nextRetry !== undefined && now >= nextRetry) {
-          refreshUbiStore(chainId, false)
+          refreshChains(chainId)
         }
         continue
       }
       // This is only true from 12:00 UTC and until the first claim for that cycle has been made.
       if (now > claim.nextClaim) {
-        refreshUbiStore(chainId, false)
+        refreshChains(chainId)
       }
     }
   }, 1000)
 
-refreshUbiStore("all", false)
+refreshChains("all")

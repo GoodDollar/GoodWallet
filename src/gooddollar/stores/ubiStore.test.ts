@@ -165,3 +165,38 @@ it("queues one explicit refresh behind an obsolete same-address entitlement", as
   await vi.waitFor(() => expect(claimUBIStore[122].status).toBe("has_claimed"))
   expect(readEntitlement).toHaveBeenCalledTimes(2)
 })
+
+it("coalesces routine claim refreshes without clearing the currently visible result", async () => {
+  sessionState.addresses = undefined
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  readEntitlement.mockReset()
+  readEntitlement.mockResolvedValue(BigInt(0))
+  identityStore[122] = validIdentity(ROOT_A)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  sessionState.addresses = new Map([["EVM", ACCOUNT]])
+  await vi.waitFor(() => expect(claimUBIStore[122].status).toBe("has_claimed"))
+  const before = deferred<bigint>()
+  const after = deferred<bigint>()
+  readEntitlement.mockReset()
+  readEntitlement
+    .mockReturnValueOnce(before.promise)
+    .mockReturnValue(after.promise)
+  refreshUbiStore(122, false)
+  refreshUbiStore(122, false)
+  refreshUbiStore(122, false)
+  expect(claimUBIStore[122].status).toBe("has_claimed")
+  expect(readEntitlement).toHaveBeenCalledTimes(1)
+
+  before.resolve(BigInt(999))
+  await vi.waitFor(() => expect(readEntitlement).toHaveBeenCalledTimes(2))
+  expect(claimUBIStore[122].status).toBe("has_claimed")
+
+  // Identical automatic identity-store notifications must not invalidate
+  // or keep queuing the fresh read.
+  identityStore[122] = validIdentity(ROOT_A)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  after.resolve(BigInt(0))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(claimUBIStore[122].status).toBe("has_claimed")
+  expect(readEntitlement).toHaveBeenCalledTimes(2)
+})
