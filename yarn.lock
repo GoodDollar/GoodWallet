@@ -1044,7 +1044,7 @@ __metadata:
 
 "@goodwidget/core@patch:@goodwidget/core@npm%3A0.1.7#~/.yarn/patches/@goodwidget-core-npm-0.1.7-3d0569bd1d.patch":
   version: 0.1.7
-  resolution: "@goodwidget/core@patch:@goodwidget/core@npm%3A0.1.7#~/.yarn/patches/@goodwidget-core-npm-0.1.7-3d0569bd1d.patch::version=0.1.7&hash=999dd9"
+  resolution: "@goodwidget/core@patch:@goodwidget/core@npm%3A0.1.7#~/.yarn/patches/@goodwidget-core-npm-0.1.7-3d0569bd1d.patch::version=0.1.7&hash=cce94c"
   dependencies:
     "@goodwidget/ui": "npm:0.1.10"
     tamagui: "npm:1.121.0"
@@ -1055,7 +1055,7 @@ __metadata:
   peerDependenciesMeta:
     react-native:
       optional: true
-  checksum: 10c0/39266cebcba43988aefa67d1ffb222f4519c26402334c77f2bd2b56beb9f410cfef92e6e9288a8f55fa17053745548bf7006cc8c0d6446cbf55fbc8eafb3334a
+  checksum: 10c0/8d157ab0fc36871bf26550dd3c68e1990ca33ce4e79dcecea4481e0a4a037b8c35f6a4893cbfacbbb443b8b6bed7dcf91ac0e6de43d9fa4a5a7b040c9f492007
   languageName: node
   linkType: hard
 
