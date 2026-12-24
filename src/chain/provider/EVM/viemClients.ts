@@ -5,8 +5,10 @@ import {
 import {
   type Account,
   type Address,
+  custom,
   http,
   type PublicClient,
+  type Transport,
   type WalletClient,
 } from "viem"
 
@@ -29,13 +31,11 @@ function getChain(chainId: number) {
   return chain
 }
 
-function getFallbackHelper(
-  chainId: number,
-  urls: string[],
-): ViemFallbackClient {
+function getFallbackHelper(chainId: number): ViemFallbackClient {
   const existing = helpers.get(chainId)
   if (existing) return existing
 
+  const urls = getWalletRpcUrls(chainId)
   const catalog = [{ chainId, rpcs: urls }]
   // The shared helper also supports live Chainlist discovery. For a wallet
   // we deliberately restrict it to vetted/configured endpoints, so account
@@ -70,6 +70,29 @@ function getChainWithUrls(chainId: number, urls: string[]) {
   }
 }
 
+function pinnedRpcTransport(chainId: number, primary: string): Transport {
+  const chain = getChainWithUrls(chainId, [primary])
+  const nonceTransport = http(primary, { retryCount: 1 })({ chain })
+  const requestTransport = http(primary, { retryCount: 0 })({ chain })
+
+  return custom(
+    {
+      request: ({ method, params }) => {
+        const transport =
+          method === "eth_getTransactionCount"
+            ? nonceTransport
+            : requestTransport
+        return transport.request({ method, params })
+      },
+    },
+    {
+      key: "goodwallet-pinned-rpc",
+      name: "GoodWallet Pinned RPC",
+      retryCount: 0,
+    },
+  )
+}
+
 export function getViemClient(
   chainId: number,
   rpcUrl?: string,
@@ -78,9 +101,10 @@ export function getViemClient(
   const cached = publicClients.get(cacheKey)
   if (cached) return cached
 
-  const urls = rpcUrl ? [rpcUrl] : getWalletRpcUrls(chainId)
+  const configuredUrls = getWalletRpcUrls(chainId)
+  const urls = rpcUrl ? [rpcUrl] : configuredUrls
   const primary = urls[0]
-  const helper = getFallbackHelper(chainId, urls)
+  const helper = getFallbackHelper(chainId)
   const pinnedHttp =
     rpcUrl ?? (new URL(primary).protocol === "http:" ? primary : undefined)
 
@@ -89,7 +113,7 @@ export function getViemClient(
       chain: getChainWithUrls(chainId, urls),
       // Explicit caller override or plain HTTP dev primary stays pinned.
       ...(pinnedHttp
-        ? { transport: http(pinnedHttp, { retryCount: 0 }) }
+        ? { transport: pinnedRpcTransport(chainId, pinnedHttp) }
         : { fallbackRpcs: urls }),
     })
     .catch((error) => {
@@ -110,14 +134,14 @@ export async function getViemWalletClient({
 }): Promise<WalletClient> {
   const urls = getWalletRpcUrls(chainId)
   const primary = urls[0]
-  const helper = getFallbackHelper(chainId, urls)
+  const helper = getFallbackHelper(chainId)
   const isPlainHttp = new URL(primary).protocol === "http:"
 
   return helper.createWalletClient({
     account,
     chain: getChainWithUrls(chainId, urls),
     ...(isPlainHttp
-      ? { transport: http(primary, { retryCount: 0 }) }
+      ? { transport: pinnedRpcTransport(chainId, primary) }
       : { fallbackRpcs: urls }),
   })
 }
