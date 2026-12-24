@@ -396,6 +396,8 @@ const en: TypedTranslations = {
         "Another transaction from your wallet replaced this one before it confirmed, so nothing was sent. Retry to send it again.",
       mismatchError:
         "The confirmed transaction could not be recognised as this private transfer, so it is not shown as sent. Check it on the explorer before sending again.",
+      unsettledError:
+        "We could not confirm whether this transaction went through, so nothing new was sent. Check it on the explorer before sending again.",
       retry: "Retry",
       // Step 4: Receipt
       sentPrivately: "Sent privately",
