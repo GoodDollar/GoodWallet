@@ -199,7 +199,24 @@ export const getBitcoinProvider = (
             "Content-Type": "application/json",
           },
         })
-        return res.json()
+        const data = await res.json()
+        if (!Array.isArray(data)) {
+          return data
+        }
+
+        // src/app/api/schemas/schemas.ts converts DOGE/DOGE_TESTNET string coin amounts
+        // into integer satoshis via coercedNumber; normalize back to coin strings here.
+        if (family === DOGE_FAMILY || family === DOGE_TESTNET_FAMILY) {
+          return data.map((utxo) =>
+            utxo && typeof utxo.value === "number"
+              ? {
+                  ...utxo,
+                  value: formatUnits(BigInt(Math.round(utxo.value)), 8),
+                }
+              : utxo,
+          )
+        }
+        return data
       }
 
       const sortUtxosLargestFirst = <T extends { value: string | number }>(

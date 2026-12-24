@@ -112,9 +112,7 @@ export const BTCDialogDetails = ({
                   .then(recordPendingTx)
                   .catch((error: unknown) => {
                     if (error instanceof UncertainBroadcastError) {
-                      console.warn(error.message)
                       recordPendingTx(error.txid)
-                      return
                     }
                     throw error
                   })

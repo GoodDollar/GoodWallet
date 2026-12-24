@@ -1,4 +1,4 @@
-import { Transaction } from "bitcoinjs-lib"
+import { address, payments, Transaction } from "bitcoinjs-lib"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/chain/chains", () => ({
@@ -18,6 +18,7 @@ vi.mock("@/hooks/useTokenBalances/NormalizedAddressMap", () => ({
 
 import { BITCOIN_FAMILY, DOGE_FAMILY } from "@/chain/types"
 import { TxDirection } from "@/hooks/useLedger/types"
+import { dogeNetwork } from "@/login/adapters/bitcoinNetworks"
 
 import { getBitcoinProvider, UncertainBroadcastError } from "./bitcoinProvider"
 import {
@@ -340,5 +341,60 @@ describe("Bitcoin & Dogecoin public API helpers with backend fallback", () => {
       "https://api.blockcypher.com/v1/btc/main/txs/tx-1",
     )
     expect(calledUrls[3]).toBe("/api/chains/BTC/transactions/tx-1?verbose=true")
+  })
+
+  it("normalizes backend DOGE UTXO satoshi values to coin strings before raw-output verification", async () => {
+    const hash = Buffer.alloc(20, 0x11)
+    const { address: fromAddress } = payments.p2pkh({
+      hash,
+      network: dogeNetwork,
+    })
+    const { address: toAddress } = payments.p2pkh({
+      hash: Buffer.alloc(20, 0x22),
+      network: dogeNetwork,
+    })
+    if (!fromAddress || !toAddress)
+      throw new Error("Failed to derive addresses")
+
+    const prevTx = new Transaction()
+    prevTx.version = 1
+    prevTx.addInput(Buffer.alloc(32, 3), 0)
+    const utxoSats = BigInt(500_000_000) // 5 DOGE
+    prevTx.addOutput(address.toOutputScript(fromAddress, dogeNetwork), utxoSats)
+    const prevTxHex = prevTx.toHex()
+    const prevTxId = prevTx.getId()
+
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith("https://api.blockcypher.com/")) {
+        return { ok: false, status: 429 }
+      }
+      if (url.startsWith(`/api/chains/DOGE/addresses/${fromAddress}/utxos`)) {
+        // Backend schema returns integer satoshis for DOGE
+        return {
+          ok: true,
+          json: async () => [
+            {
+              address: fromAddress,
+              txHash: prevTxId,
+              index: 0,
+              value: Number(utxoSats),
+            },
+          ],
+        }
+      }
+      if (url === `/api/chains/DOGE/transactions/${prevTxId}`) {
+        return { ok: true, json: async () => prevTxHex }
+      }
+      return { ok: false, status: 404 }
+    })
+
+    const dogeProvider = getBitcoinProvider(DOGE_FAMILY)
+    const psbt = await dogeProvider.createSendToPSBT(
+      fromAddress,
+      toAddress,
+      BigInt(200_000_000), // 2 DOGE
+      100,
+    )
+    expect(psbt.inputCount).toBe(1)
   })
 })
