@@ -271,7 +271,9 @@ export const getBitcoinProvider = (
                 !prevOut ||
                 prevOut.value !== utxoValueSats ||
                 !expectedLegacyScript ||
-                !Buffer.from(prevOut.script).equals(expectedLegacyScript)
+                !Buffer.from(prevOut.script).equals(
+                  Buffer.from(expectedLegacyScript),
+                )
               ) {
                 throw new Error(
                   `Raw transaction output mismatch for ${utxo.txHash}:${utxo.index}`,

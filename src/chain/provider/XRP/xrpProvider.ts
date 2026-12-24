@@ -112,6 +112,12 @@ export const parseXrplAccountTransactions = (
       continue
     }
 
+    // account_tx includes payments that touch the account's DEX offers even when
+    // neither Account nor Destination is this wallet.
+    if (account !== address && destination !== address) {
+      continue
+    }
+
     parsed.push({
       chainId,
       hash,

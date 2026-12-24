@@ -3,6 +3,7 @@ import { formatUnits, parseUnits } from "ethers"
 import { Text } from "ui"
 import { useSnapshot } from "valtio"
 
+import { UncertainBroadcastError } from "@/chain/provider/Bitcoin/bitcoinProvider"
 import { getChainProvider } from "@/chain/provider/provider"
 import { truncateString } from "@/components/Utils/format"
 import {
@@ -91,23 +92,33 @@ export const BTCDialogDetails = ({
                 )
               setTotalFee(bytesRequired * feePerByteSats)
 
-              const signAndBroadcast = () =>
-                signer
+              const signAndBroadcast = () => {
+                const recordPendingTx = (txId: string) =>
+                  addPropagatingTx({
+                    hash: txId,
+                    chainId: selectedToken.chainId,
+                    method: "Sent",
+                    from: signer.address,
+                    to: toAddress,
+                    tokenAddress: selectedToken.address,
+                    amount: amountInCrypto,
+                    timestamp: new Date().getTime() / 1000,
+                    txDirection: TxDirection.OUTGOING,
+                  })
+
+                return signer
                   .signPsbt(psbt)
                   .then(chainProvider.broadcastTransaction)
-                  .then((txId) =>
-                    addPropagatingTx({
-                      hash: txId,
-                      chainId: selectedToken.chainId,
-                      method: "Sent",
-                      from: signer.address,
-                      to: toAddress,
-                      tokenAddress: selectedToken.address,
-                      amount: amountInCrypto,
-                      timestamp: new Date().getTime() / 1000,
-                      txDirection: TxDirection.OUTGOING,
-                    }),
-                  )
+                  .then(recordPendingTx)
+                  .catch((error: unknown) => {
+                    if (error instanceof UncertainBroadcastError) {
+                      console.warn(error.message)
+                      recordPendingTx(error.txid)
+                      return
+                    }
+                    throw error
+                  })
+              }
               setSubmitTransaction(signAndBroadcast)
               setIsValid(true)
             })

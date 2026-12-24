@@ -16,6 +16,8 @@ import type { SUPPORTED_UTXO_FAMILIES } from "@/chain/provider/Bitcoin/types"
 
 import type { Tx } from "./types"
 
+const BACKEND_HISTORY_TIMEOUT_MS = 10_000
+
 const inFlightHistoryRequests = new Map<
   string,
   { generation: number; promise: Promise<Tx[]> }
@@ -70,27 +72,40 @@ export const getAllBitcoinTransactions = async (
 
     // Backend fallback: Tatum history (20 credits)
     const txs: Tx[] = []
-
-    const res = await fetch(
-      `/api/chains/${family}/addresses/${address}/history`,
-      {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-      },
+    const controller = new AbortController()
+    const timeout = setTimeout(
+      () => controller.abort(),
+      BACKEND_HISTORY_TIMEOUT_MS,
     )
 
-    if (isStale()) {
-      return getCachedUtxoHistory(family, address)?.txs ?? []
-    }
+    let tatumTxs: unknown
+    try {
+      const res = await fetch(
+        `/api/chains/${family}/addresses/${address}/history`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          signal: controller.signal,
+        },
+      )
 
-    if (!res.ok) {
-      return getCachedUtxoHistory(family, address)?.txs ?? []
-    }
+      if (isStale()) {
+        return getCachedUtxoHistory(family, address)?.txs ?? []
+      }
 
-    const tatumTxs = await res.json()
+      if (!res.ok) {
+        return getCachedUtxoHistory(family, address)?.txs ?? []
+      }
+
+      tatumTxs = await res.json()
+    } catch {
+      return getCachedUtxoHistory(family, address)?.txs ?? []
+    } finally {
+      clearTimeout(timeout)
+    }
     if (isStale()) {
       return getCachedUtxoHistory(family, address)?.txs ?? []
     }

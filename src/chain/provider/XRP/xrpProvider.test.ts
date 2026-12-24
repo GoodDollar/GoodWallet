@@ -103,6 +103,18 @@ describe("XRP public account_tx with backend fallback", () => {
         },
         {
           validated: true,
+          meta: { TransactionResult: "tesSUCCESS", delivered_amount: "999999" },
+          tx: {
+            hash: "ignored-unrelated-offer-fill",
+            TransactionType: "Payment",
+            Account: "other-sender",
+            Destination: "other-receiver",
+            Amount: "999999",
+            date: 350,
+          },
+        },
+        {
+          validated: true,
           meta: {
             TransactionResult: "tesSUCCESS",
             delivered_amount: {
