@@ -122,6 +122,7 @@ export function SendReview() {
             status: "pending",
             autoClose: true,
           })
+          mutateBalancesForChain(selectedToken.chainId)
           gotoHome()
           resetFormData()
           return

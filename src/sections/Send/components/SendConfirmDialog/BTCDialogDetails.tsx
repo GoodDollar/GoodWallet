@@ -49,6 +49,7 @@ export const BTCDialogDetails = ({
   }, [totalFee, selectedToken])
 
   useEffect(() => {
+    let cancelled = false
     setIsValid(false)
     if (
       selectedToken &&
@@ -85,6 +86,7 @@ export const BTCDialogDetails = ({
               feePerByteSats,
             )
             .then((psbt) => {
+              if (cancelled) return
               const bytesRequired =
                 chainProvider.calculateNetworkFeeBytesRequired(
                   psbt.inputCount,
@@ -93,11 +95,11 @@ export const BTCDialogDetails = ({
               setTotalFee(bytesRequired * feePerByteSats)
 
               const signAndBroadcast = () => {
-                const recordPendingTx = (txId: string) =>
+                const recordPendingTx = (txId: string, method = "Sent") =>
                   addPropagatingTx({
                     hash: txId,
                     chainId: selectedToken.chainId,
-                    method: "Sent",
+                    method,
                     from: signer.address,
                     to: toAddress,
                     tokenAddress: selectedToken.address,
@@ -109,10 +111,10 @@ export const BTCDialogDetails = ({
                 return signer
                   .signPsbt(psbt)
                   .then(chainProvider.broadcastTransaction)
-                  .then(recordPendingTx)
+                  .then((txId) => recordPendingTx(txId))
                   .catch((error: unknown) => {
                     if (error instanceof UncertainBroadcastError) {
-                      recordPendingTx(error.txid)
+                      recordPendingTx(error.txid, "Pending")
                     }
                     throw error
                   })
@@ -121,9 +123,10 @@ export const BTCDialogDetails = ({
               setIsValid(true)
             })
             .catch((error) => {
+              if (cancelled) return
               console.error("Failed to create PSBT", error)
             })
-          return
+          break
         }
         default:
           console.error(
@@ -131,6 +134,9 @@ export const BTCDialogDetails = ({
             chainProvider.family,
           )
       }
+    }
+    return () => {
+      cancelled = true
     }
   }, [
     selectedToken,
