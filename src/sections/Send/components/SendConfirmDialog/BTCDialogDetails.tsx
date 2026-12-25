@@ -3,6 +3,7 @@ import { formatUnits, parseUnits } from "ethers"
 import { Text } from "ui"
 import { useSnapshot } from "valtio"
 
+import { UncertainBroadcastError } from "@/chain/provider/Bitcoin/bitcoinProvider"
 import { getChainProvider } from "@/chain/provider/provider"
 import { truncateString } from "@/components/Utils/format"
 import {
@@ -48,6 +49,7 @@ export const BTCDialogDetails = ({
   }, [totalFee, selectedToken])
 
   useEffect(() => {
+    let cancelled = false
     setIsValid(false)
     if (
       selectedToken &&
@@ -84,6 +86,7 @@ export const BTCDialogDetails = ({
               feePerByteSats,
             )
             .then((psbt) => {
+              if (cancelled) return
               const bytesRequired =
                 chainProvider.calculateNetworkFeeBytesRequired(
                   psbt.inputCount,
@@ -91,30 +94,39 @@ export const BTCDialogDetails = ({
                 )
               setTotalFee(bytesRequired * feePerByteSats)
 
-              const signAndBroadcast = () =>
-                signer
+              const signAndBroadcast = () => {
+                const recordPendingTx = (txId: string, method = "Sent") =>
+                  addPropagatingTx({
+                    hash: txId,
+                    chainId: selectedToken.chainId,
+                    method,
+                    from: signer.address,
+                    to: toAddress,
+                    tokenAddress: selectedToken.address,
+                    amount: amountInCrypto,
+                    timestamp: new Date().getTime() / 1000,
+                    txDirection: TxDirection.OUTGOING,
+                  })
+
+                return signer
                   .signPsbt(psbt)
                   .then(chainProvider.broadcastTransaction)
-                  .then((txId) =>
-                    addPropagatingTx({
-                      hash: txId,
-                      chainId: selectedToken.chainId,
-                      method: "Sent",
-                      from: signer.address,
-                      to: toAddress,
-                      tokenAddress: selectedToken.address,
-                      amount: amountInCrypto,
-                      timestamp: new Date().getTime() / 1000,
-                      txDirection: TxDirection.OUTGOING,
-                    }),
-                  )
+                  .then((txId) => recordPendingTx(txId))
+                  .catch((error: unknown) => {
+                    if (error instanceof UncertainBroadcastError) {
+                      recordPendingTx(error.txid, "Pending")
+                    }
+                    throw error
+                  })
+              }
               setSubmitTransaction(signAndBroadcast)
               setIsValid(true)
             })
             .catch((error) => {
+              if (cancelled) return
               console.error("Failed to create PSBT", error)
             })
-          return
+          break
         }
         default:
           console.error(
@@ -122,6 +134,9 @@ export const BTCDialogDetails = ({
             chainProvider.family,
           )
       }
+    }
+    return () => {
+      cancelled = true
     }
   }, [
     selectedToken,

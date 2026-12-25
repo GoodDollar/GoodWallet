@@ -6,6 +6,7 @@ import { Button, createToast, updateToast } from "ui"
 import { normalizeEvmAddress } from "ethers-utils"
 import { AnalyticsEventTypes } from "@/analytics/types"
 import { captureEvent } from "@/analytics/useAnalytics"
+import { UncertainBroadcastError } from "@/chain/provider/Bitcoin/bitcoinProvider"
 import { getChainProvider } from "@/chain/provider/provider"
 import {
   BITCOIN_FAMILY,
@@ -113,6 +114,20 @@ export function SendReview() {
         resetFormData()
       })
       .catch((error) => {
+        if (error instanceof UncertainBroadcastError) {
+          console.warn(error.message)
+          updateToast({
+            id: toastId,
+            message: `Broadcast status pending for ${formattedAmount} (${error.txid.slice(0, 8)}…) — check activity before retrying`,
+            status: "pending",
+            autoClose: true,
+          })
+          mutateBalancesForChain(selectedToken.chainId)
+          gotoHome()
+          resetFormData()
+          return
+        }
+
         captureEvent({
           type: AnalyticsEventTypes.SendFailed,
           chainId: selectedToken.chainId,
