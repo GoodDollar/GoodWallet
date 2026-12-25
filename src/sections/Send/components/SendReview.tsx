@@ -120,7 +120,7 @@ export function SendReview() {
             id: toastId,
             message: `Broadcast status pending for ${formattedAmount} (${error.txid.slice(0, 8)}…) — check activity before retrying`,
             status: "pending",
-            autoClose: false,
+            autoClose: true,
           })
           gotoHome()
           resetFormData()
