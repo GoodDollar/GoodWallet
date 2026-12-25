@@ -38,8 +38,7 @@ const cache: Map<number, AbstractProvider> = new Map()
 
 /**
  * Compatibility provider for existing ethers contracts/signing flows.
- * All standard reads share the same viem fallback transport as native viem
- * clients. Broadcasts and node-local methods remain on the primary RPC.
+ * Shares the same viem fallback transport as native viem clients.
  */
 export const getEthersProvider = (chainId: number): AbstractProvider => {
   const cachedElement = cache.get(chainId)
