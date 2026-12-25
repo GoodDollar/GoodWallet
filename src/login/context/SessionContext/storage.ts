@@ -1,6 +1,7 @@
 import type { Jsonify } from "type-fest"
 import { proxy, ref } from "valtio"
 
+import { clearBubbleKeys } from "@/lib/soda/keyStore"
 import { getPrivateKeySession } from "@/login/adapters/privatekey"
 import type { Addresses, ISigner, ISignerSession } from "@/login/types"
 import { resetWalletConnectDialogs } from "@/sections/WalletConnect/store/walletConnectDialogStore"
@@ -79,6 +80,7 @@ export const setSession = (session: ISignerSession | null) => {
 
 export const logout = () => {
   resetWalletConnectDialogs()
+  clearBubbleKeys()
   setSession(null)
 }
 
