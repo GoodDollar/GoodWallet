@@ -54,17 +54,25 @@ export const getEVMProvider = (): EVMProvider => {
     },
     isValidAddress: isAddress,
     getAmounts: async (chainId, tokensOfChain, address) => {
-      const rpc = config.rpcUrls[chainId]
-      // The proprietary Alchemy method is only an optimization. Generic RPCs
-      // (and unconfigured chains using the curated defaults) use multicall.
-      if (
-        !alchemySupportedChainIds.includes(chainId) ||
-        !rpc ||
-        !isAlchemyRpc(rpc)
-      ) {
-        return multicall.getAmounts(chainId, tokensOfChain, address)
-      }
       try {
+        // Prefer standard ERC-20 multicall reads over public/configured fallback RPCs.
+        return await multicall.getAmounts(chainId, tokensOfChain, address)
+      } catch (multicallError) {
+        const rpc = config.rpcUrls[chainId]
+        if (
+          !alchemySupportedChainIds.includes(chainId) ||
+          !rpc ||
+          !isAlchemyRpc(rpc)
+        ) {
+          throw multicallError
+        }
+
+        captureEvent({
+          type: AnalyticsEventTypes.TokenBalanceError,
+          chainId,
+          reason: "Public multicall failed; falling back to Alchemy",
+        })
+
         const amountsForChain = new NormalizedAddressMap<string, FixedNumber>(
           EVM_FAMILY,
         )
@@ -76,7 +84,7 @@ export const getEVMProvider = (): EVMProvider => {
             new Set([...tokensOfChain.keys()].map((key) => key.toLowerCase())),
           ),
           nativeToken
-            ? getViemClient(chainId).then((client) =>
+            ? getViemClient(chainId, rpc).then((client) =>
                 client.getBalance({ address: address as Address }),
               )
             : Promise.resolve(BigInt(0)),
@@ -97,15 +105,6 @@ export const getEVMProvider = (): EVMProvider => {
           }
         }
         return amountsForChain
-      } catch {
-        // Do not report an empty balance map when the proprietary endpoint
-        // fails: use standard ERC-20 reads over the actual fallback transport.
-        captureEvent({
-          type: AnalyticsEventTypes.TokenBalanceError,
-          chainId,
-          reason: "Alchemy balance lookup failed; using standard multicall",
-        })
-        return multicall.getAmounts(chainId, tokensOfChain, address)
       }
     },
     // call this from the client, move the switch server side

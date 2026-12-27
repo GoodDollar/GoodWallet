@@ -7,6 +7,7 @@ import { Slide1, Text } from "ui"
 import { getChainName } from "@/chain/chains"
 import { LoadingSpinner } from "@/components/Snippet/LoadingSpinner"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { isSpamOrDustToken } from "@/hooks/useTokenBalances/spamFilter"
 import { useSelectedCurrency } from "@/stores/currencyStore"
 import type { TokenIdentifier } from "@/tokens/types"
 import { useTranslation } from "@/translations"
@@ -45,15 +46,23 @@ export const TokenList = ({
           return []
         }
 
-        return token === undefined
-          ? []
-          : [
-              {
-                ...token,
-                ...balance,
-                chainName: getChainName(chainId),
-              },
-            ]
+        if (token === undefined) {
+          return []
+        }
+
+        const isNative =
+          tokens.getNativeBy({ chainId })?.isEqual(token) ?? false
+        if (isSpamOrDustToken(token, balance, isNative)) {
+          return []
+        }
+
+        return [
+          {
+            ...token,
+            ...balance,
+            chainName: getChainName(chainId),
+          },
+        ]
       }),
     [tokens, balances, selectedChainId],
   )

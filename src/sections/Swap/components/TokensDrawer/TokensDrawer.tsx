@@ -14,6 +14,7 @@ import {
   formatTokenValue,
 } from "@/components/Utils/tokenFormat"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { isSpamOrDustToken } from "@/hooks/useTokenBalances/spamFilter"
 import {
   type SelectedCurrency,
   useSelectedCurrency,
@@ -93,9 +94,14 @@ export const TokensDrawer = ({
         const balance = balances?.byChain.getBy(token)
         const priceUsd = prices?.getBy(token)
         const hasBalance = !!balance?.amount
+        const isNative =
+          tokens.getNativeBy({ chainId: token.chainId })?.isEqual(token) ??
+          false
         const passesFilter =
           filter === "allTokens" ||
-          (filter === "onlyTokensWithBalance" && hasBalance)
+          (filter === "onlyTokensWithBalance" &&
+            hasBalance &&
+            !isSpamOrDustToken(token, balance, isNative))
         if (passesFilter) {
           fullTokens.push({ token, balance, priceUsd })
         }

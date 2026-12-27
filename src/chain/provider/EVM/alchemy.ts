@@ -44,7 +44,10 @@ export async function getTokenBalances(
   for (const balance of parsed.data.result.tokenBalances) {
     if (!trackedTokens.has(balance.contractAddress.toLowerCase())) continue
     if (balance.error || balance.tokenBalance == null) {
-      throw new Error("Incomplete Alchemy token balance response")
+      console.warn(
+        `Skipping Alchemy balance for ${balance.contractAddress}: ${balance.error ?? "missing balance"}`,
+      )
+      continue
     }
     if (BigInt(balance.tokenBalance) > BigInt(0)) {
       balances.set(balance.contractAddress, balance.tokenBalance)

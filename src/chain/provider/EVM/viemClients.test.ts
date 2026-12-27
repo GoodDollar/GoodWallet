@@ -176,7 +176,11 @@ beforeAll(() => {
           error: { code: -32603, message: "Transient nonce RPC error" },
         })
       }
-      if ((primary && failure === "nethermind") || failure === "all") {
+      const isAlchemyUrl = new URL(req.url).hostname.endsWith("alchemy.com")
+      if (
+        (primary && failure === "nethermind") ||
+        (failure === "all" && !(isAlchemyUrl && alchemyWorks))
+      ) {
         return Response.json({
           jsonrpc: "2.0",
           id,
@@ -344,7 +348,7 @@ describe("curated EVM fallback", () => {
     }
   })
 
-  it("uses standard multicall instead of empty balances on a failed Alchemy optimization", async () => {
+  it("uses public multicall first and falls back to Alchemy only when multicall fails", async () => {
     const original = config.rpcUrls[1]
     config.rpcUrls[1] = "https://eth-mainnet.g.alchemy.com/v2/test"
     const native = {
@@ -371,29 +375,39 @@ describe("curated EVM fallback", () => {
       { native },
     )
     try {
+      // When public multicall succeeds, Alchemy is not called.
       const amounts = await getChainProvider(1).getAmounts(1, tokens, account)
       expect(Number(amounts.get(ZERO_ADDRESS)?.toString())).toBe(2)
       expect(Number(amounts.get(token)?.toString())).toBe(123.45)
+      expect(requests.some((r) => r.method === "eth_call")).toBe(true)
+      expect(
+        requests.some((r) => r.method === "alchemy_getTokenBalances"),
+      ).toBe(false)
+
+      // When public multicall fails on all RPCs, fall back to Alchemy.
+      failure = "all"
+      alchemyWorks = true
+      requests.length = 0
+      const fallback = await getChainProvider(1).getAmounts(1, tokens, account)
+      expect(Number(fallback.get(ZERO_ADDRESS)?.toString())).toBe(4.2e-17)
+      expect(Number(fallback.get(token)?.toString())).toBe(123.45)
       expect(
         requests.some((r) => r.method === "alchemy_getTokenBalances"),
       ).toBe(true)
-      expect(requests.some((r) => r.method === "eth_call")).toBe(true)
-      alchemyWorks = true
-      requests.length = 0
-      const optimized = await getChainProvider(1).getAmounts(1, tokens, account)
-      expect(Number(optimized.get(token)?.toString())).toBe(123.45)
       expect(requests.some((r) => r.method === "eth_getBalance")).toBe(true)
-      expect(requests.some((r) => r.method === "eth_call")).toBe(false)
-      // A tracked error still triggers the standard fallback.
+
+      // A null/errored tracked token in Alchemy fallback is skipped instead of failing the chain.
       alchemyTrackedError = true
       requests.length = 0
-      const trackedFailure = await getChainProvider(1).getAmounts(
+      const partialFallback = await getChainProvider(1).getAmounts(
         1,
         tokens,
         account,
       )
-      expect(Number(trackedFailure.get(token)?.toString())).toBe(123.45)
-      expect(requests.some((r) => r.method === "eth_call")).toBe(true)
+      expect(Number(partialFallback.get(ZERO_ADDRESS)?.toString())).toBe(
+        4.2e-17,
+      )
+      expect(partialFallback.has(token)).toBe(false)
     } finally {
       config.rpcUrls[1] = original
     }
