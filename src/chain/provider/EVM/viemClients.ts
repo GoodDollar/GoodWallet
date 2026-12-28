@@ -14,7 +14,7 @@ import {
 
 import { AVAILABLE_EVM_CHAINS } from "@/chain/chains"
 
-import { getWalletRpcUrls } from "./rpcConfiguration"
+import { getPublicFirstRpcUrls, getWalletRpcUrls } from "./rpcConfiguration"
 
 type WalletRpcRequest = {
   method: string
@@ -121,6 +121,44 @@ export function getViemClient(
       // Explicit caller override or plain HTTP dev primary stays pinned.
       ...(pinnedHttp
         ? { transport: pinnedRpcTransport(chainId, pinnedHttp) }
+        : { fallbackRpcs: urls }),
+    })
+    .catch((error) => {
+      publicClients.delete(cacheKey)
+      throw error
+    })
+
+  publicClients.set(cacheKey, pending)
+  return pending
+}
+
+export function getPublicFirstViemClient(
+  chainId: number,
+): Promise<PublicClient> {
+  const urls = getPublicFirstRpcUrls(chainId)
+  const cacheKey = `public-first:${chainId}:${urls.join(",")}`
+  const cached = publicClients.get(cacheKey)
+  if (cached) return cached
+
+  const primary = urls[0]
+  const isPlainHttp = new URL(primary).protocol === "http:"
+  const catalog = [{ chainId, rpcs: urls }]
+  const helper = createViemFallbackClient(
+    {
+      get: () => ({ rpcs: catalog, fetchedAt: new Date().toISOString() }),
+    },
+    {
+      chainIds: [chainId],
+      rank: false,
+      fetch: async () => Response.json([{ chainId, rpc: urls }]),
+    },
+  )
+
+  const pending = helper
+    .createPublicClient({
+      chain: getChainWithUrls(chainId, urls),
+      ...(isPlainHttp
+        ? { transport: pinnedRpcTransport(chainId, primary) }
         : { fallbackRpcs: urls }),
     })
     .catch((error) => {

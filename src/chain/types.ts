@@ -48,3 +48,25 @@ export type ChainProvider = {
   ) => Promise<NormalizedAddressMap<string, FixedNumber>>
   getTransactions: (chainId: number, address: string) => Promise<Tx[]>
 }
+
+const failedTokenAddressesMap = new WeakMap<
+  NormalizedAddressMap<string, FixedNumber>,
+  readonly string[]
+>()
+
+export function setFailedTokenAddresses(
+  amounts: NormalizedAddressMap<string, FixedNumber>,
+  failedTokens: readonly string[],
+): void {
+  if (failedTokens.length > 0) {
+    failedTokenAddressesMap.set(amounts, [...new Set(failedTokens)])
+  } else {
+    failedTokenAddressesMap.delete(amounts)
+  }
+}
+
+export function getFailedTokenAddresses(
+  amounts: NormalizedAddressMap<string, FixedNumber>,
+): readonly string[] {
+  return failedTokenAddressesMap.get(amounts) ?? []
+}

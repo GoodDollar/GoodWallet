@@ -41,6 +41,9 @@ function makeBalance(overrides: Partial<TokenBalance> = {}): TokenBalance {
 describe("isSpamTokenText", () => {
   it("flags URLs, phishing phrases, and spam domains", () => {
     expect(isSpamTokenText("Visit claim-usdc.com")).toBe(true)
+    expect(isSpamTokenText("claim-usdc.com!")).toBe(true)
+    expect(isSpamTokenText("Rewards (claim.xyz)")).toBe(true)
+    expect(isSpamTokenText("claim-usdc.com.")).toBe(true)
     expect(isSpamTokenText("https://airdrop.example")).toBe(true)
     expect(isSpamTokenText("t.me/free_tokens")).toBe(true)
     expect(isSpamTokenText("Claim now $500 reward")).toBe(true)
@@ -76,7 +79,7 @@ describe("isSpamOrDustToken", () => {
     ).toBe(true)
   })
 
-  it("filters unpriced tokens without sufficient 24h volume", () => {
+  it("filters unpriced tokens with confirmed low volume, but keeps unknown volume", () => {
     const unpricedBalance: TokenBalance = {
       chainId: ETHEREUM_CHAIN_ID,
       address: "0x2222222222222222222222222222222222222222",
@@ -89,11 +92,33 @@ describe("isSpamOrDustToken", () => {
     ).toBe(true)
     expect(
       isSpamOrDustToken(
+        makeToken({ volumeUSD24H: undefined }),
+        unpricedBalance,
+        false,
+      ),
+    ).toBe(false)
+    expect(
+      isSpamOrDustToken(
         makeToken({ volumeUSD24H: 25_000 }),
         unpricedBalance,
         false,
       ),
     ).toBe(false)
+  })
+
+  it("does not exempt spoofed G$ symbols with spam names or dust balances", () => {
+    expect(
+      isSpamOrDustToken(
+        makeToken({
+          chainId: CELO_CHAIN_ID,
+          address: "0x9999999999999999999999999999999999999999",
+          symbol: "G$",
+          name: "Claim free G$ at scam.xyz",
+        }),
+        makeBalance({ usdValue: "100" }),
+        false,
+      ),
+    ).toBe(true)
   })
 
   it("always keeps native tokens, GoodDollar, and testnet tokens", () => {
@@ -115,7 +140,12 @@ describe("isSpamOrDustToken", () => {
     ).toBe(false)
     expect(
       isSpamOrDustToken(
-        makeToken({ chainId: CELO_CHAIN_ID, symbol: "G$", name: "GoodDollar" }),
+        makeToken({
+          chainId: CELO_CHAIN_ID,
+          address: "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A",
+          symbol: "G$",
+          name: "GoodDollar",
+        }),
         dustBalance,
         false,
       ),

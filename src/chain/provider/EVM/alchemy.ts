@@ -15,11 +15,17 @@ const TokenBalancesResponse = z.object({
 })
 
 type Address = string
-export async function getTokenBalances(
+
+export type AlchemyBalancesResult = {
+  balances: Map<Address, string>
+  failedTokens: Address[]
+}
+
+export async function getTokenBalancesWithFailures(
   rpcUrl: string,
   address: string,
   trackedTokens: ReadonlySet<string>,
-): Promise<Map<Address, string>> {
+): Promise<AlchemyBalancesResult> {
   // On proprietary-method failure, the caller has a standard multicall path.
   // A single bounded request is preferable to retrying the same endpoint for
   // several seconds before trying working public RPCs.
@@ -41,17 +47,32 @@ export async function getTokenBalances(
   if (!parsed.success) throw new Error("Invalid Alchemy balance response")
 
   const balances = new NormalizedAddressMap<Address, string>("EVM")
+  const failedTokens: Address[] = []
   for (const balance of parsed.data.result.tokenBalances) {
     if (!trackedTokens.has(balance.contractAddress.toLowerCase())) continue
     if (balance.error || balance.tokenBalance == null) {
       console.warn(
         `Skipping Alchemy balance for ${balance.contractAddress}: ${balance.error ?? "missing balance"}`,
       )
+      failedTokens.push(balance.contractAddress)
       continue
     }
     if (BigInt(balance.tokenBalance) > BigInt(0)) {
       balances.set(balance.contractAddress, balance.tokenBalance)
     }
   }
+  return { balances, failedTokens }
+}
+
+export async function getTokenBalances(
+  rpcUrl: string,
+  address: string,
+  trackedTokens: ReadonlySet<string>,
+): Promise<Map<Address, string>> {
+  const { balances } = await getTokenBalancesWithFailures(
+    rpcUrl,
+    address,
+    trackedTokens,
+  )
   return balances
 }

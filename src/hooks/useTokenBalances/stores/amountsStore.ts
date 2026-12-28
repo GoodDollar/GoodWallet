@@ -3,6 +3,7 @@ import { proxy } from "valtio"
 import { proxyMap, subscribeKey } from "valtio/utils"
 
 import { getChainProvider } from "@/chain/provider/provider"
+import { getFailedTokenAddresses } from "@/chain/types"
 import { sessionState } from "@/login/context/SessionContext/storage"
 import type { Addresses } from "@/login/types"
 import type { Tokens } from "@/tokens/types"
@@ -102,7 +103,20 @@ export const refreshAmounts = async (
     requests.map(async ({ id, tokensOfChain, isCurrent }) => {
       try {
         const amounts = await getAmountsForChain(tokensOfChain, addresses, id)
-        if (isCurrent()) amountsStore.amounts.set(id, amounts)
+        if (isCurrent()) {
+          const failedTokens = getFailedTokenAddresses(amounts)
+          const previousAmounts = amountsStore.amounts.get(id)
+          if (failedTokens.length > 0 && previousAmounts) {
+            for (const tokenAddress of failedTokens) {
+              if (amounts.has(tokenAddress)) continue
+              const previousBalance = previousAmounts.get(tokenAddress)
+              if (previousBalance !== undefined) {
+                amounts.set(tokenAddress, previousBalance)
+              }
+            }
+          }
+          amountsStore.amounts.set(id, amounts)
+        }
       } catch (error) {
         // Keep the last successful balance only for the current wallet.
         if (isCurrent()) console.error(error)

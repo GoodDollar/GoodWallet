@@ -160,7 +160,7 @@ export const TokensDrawer = ({
   const closeDetailsDrawer = useCallback(() => setDetailsToken(undefined), [])
 
   // ─── Empty state: no tokens with balance → show onramp guide ───
-  if (filter === "onlyTokensWithBalance" && !balances?.byUsdValue.length) {
+  if (filter === "onlyTokensWithBalance" && !filteredFullTokens.length) {
     return (
       <Drawer open={isOpen} onClose={onClose}>
         <CryptoOnRampGuide />

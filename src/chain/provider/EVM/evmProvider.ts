@@ -4,7 +4,7 @@ import { type Address, isAddress } from "viem"
 import { AnalyticsEventTypes } from "@/analytics/types"
 import { captureEvent } from "@/analytics/useAnalytics"
 import { ETHEREUM_CHAIN_ID } from "@/chain/chain-ids"
-import { EVM_FAMILY } from "@/chain/types"
+import { EVM_FAMILY, setFailedTokenAddresses } from "@/chain/types"
 import { config } from "@/config"
 import {
   getEthersProvider,
@@ -16,20 +16,11 @@ import { NormalizedAddressMap } from "@/hooks/useTokenBalances/NormalizedAddress
 
 import * as alchemy from "../EVM/alchemy"
 import * as multicall from "../EVM/multicall"
+import { isAlchemyRpcUrl } from "./rpcConfiguration"
 import type { EVMProvider } from "./types"
 import { getViemClient } from "./viemClients"
 
 const alchemySupportedChainIds = config.alchemyConfig.chainIds as number[]
-
-function isAlchemyRpc(value: string): boolean {
-  try {
-    return /(^|\.)alchemy(?:api)?\.io$|(^|\.)alchemy\.com$/.test(
-      new URL(value).hostname,
-    )
-  } catch {
-    return false
-  }
-}
 
 export const getEVMProvider = (): EVMProvider => {
   return {
@@ -54,16 +45,89 @@ export const getEVMProvider = (): EVMProvider => {
     },
     isValidAddress: isAddress,
     getAmounts: async (chainId, tokensOfChain, address) => {
+      const rpc = config.rpcUrls[chainId]
+      const canUseAlchemyFallback =
+        alchemySupportedChainIds.includes(chainId) &&
+        Boolean(rpc) &&
+        isAlchemyRpcUrl(rpc)
+      const nativeToken = tokensOfChain.native
+
       try {
-        // Prefer standard ERC-20 multicall reads over public/configured fallback RPCs.
-        return await multicall.getAmounts(chainId, tokensOfChain, address)
+        // Prefer standard ERC-20 multicall reads over public RPCs first.
+        const { balances, failedTokens } =
+          await multicall.getAmountsWithFailures(
+            chainId,
+            tokensOfChain,
+            address,
+          )
+
+        if (failedTokens.length === 0) {
+          return balances
+        }
+
+        if (!canUseAlchemyFallback || !rpc) {
+          setFailedTokenAddresses(balances, failedTokens)
+          return balances
+        }
+
+        // Recover only the token reads that failed in multicall.
+        const failedSet = new Set(failedTokens.map((t) => t.toLowerCase()))
+        const nativeFailed =
+          nativeToken !== undefined &&
+          failedSet.has(nativeToken.address.toLowerCase())
+        const unresolved = new Set(failedSet)
+
+        try {
+          const [alchemyResult, nativeBalanceWei] = await Promise.all([
+            alchemy.getTokenBalancesWithFailures(rpc, address, failedSet),
+            nativeFailed && nativeToken
+              ? getViemClient(chainId, rpc).then((client) =>
+                  client.getBalance({ address: address as Address }),
+                )
+              : Promise.resolve(undefined),
+          ])
+          if (nativeFailed && nativeToken && nativeBalanceWei !== undefined) {
+            unresolved.delete(nativeToken.address.toLowerCase())
+            if (nativeBalanceWei > BigInt(0)) {
+              balances.set(
+                nativeToken.address,
+                parseAmount(nativeBalanceWei, nativeToken.decimals),
+              )
+            }
+          }
+          const alchemyFailedSet = new Set(
+            alchemyResult.failedTokens.map((t) => t.toLowerCase()),
+          )
+          for (const failedAddress of failedSet) {
+            if (nativeToken?.address.toLowerCase() === failedAddress) continue
+            if (!alchemyFailedSet.has(failedAddress)) {
+              unresolved.delete(failedAddress)
+            }
+          }
+          for (const [tokenAddress, amountWei] of alchemyResult.balances) {
+            const token = tokensOfChain.get(tokenAddress)
+            if (token) {
+              balances.set(
+                tokenAddress,
+                parseAmountBytes(amountWei, token.decimals),
+              )
+            }
+          }
+        } catch {
+          captureEvent({
+            type: AnalyticsEventTypes.TokenBalanceError,
+            chainId,
+            reason: "Alchemy partial balance recovery failed",
+          })
+        }
+
+        setFailedTokenAddresses(
+          balances,
+          failedTokens.filter((addr) => unresolved.has(addr.toLowerCase())),
+        )
+        return balances
       } catch (multicallError) {
-        const rpc = config.rpcUrls[chainId]
-        if (
-          !alchemySupportedChainIds.includes(chainId) ||
-          !rpc ||
-          !isAlchemyRpc(rpc)
-        ) {
+        if (!canUseAlchemyFallback || !rpc) {
           throw multicallError
         }
 
@@ -76,9 +140,8 @@ export const getEVMProvider = (): EVMProvider => {
         const amountsForChain = new NormalizedAddressMap<string, FixedNumber>(
           EVM_FAMILY,
         )
-        const nativeToken = tokensOfChain.native
-        const [alchemyAmounts, nativeBalanceWei] = await Promise.all([
-          alchemy.getTokenBalances(
+        const [alchemyResult, nativeBalanceWei] = await Promise.all([
+          alchemy.getTokenBalancesWithFailures(
             rpc,
             address,
             new Set([...tokensOfChain.keys()].map((key) => key.toLowerCase())),
@@ -95,7 +158,7 @@ export const getEVMProvider = (): EVMProvider => {
             parseAmount(nativeBalanceWei, nativeToken.decimals),
           )
         }
-        for (const [tokenAddress, amountWei] of alchemyAmounts) {
+        for (const [tokenAddress, amountWei] of alchemyResult.balances) {
           const token = tokensOfChain.get(tokenAddress)
           if (token) {
             amountsForChain.set(
@@ -104,6 +167,7 @@ export const getEVMProvider = (): EVMProvider => {
             )
           }
         }
+        setFailedTokenAddresses(amountsForChain, alchemyResult.failedTokens)
         return amountsForChain
       }
     },

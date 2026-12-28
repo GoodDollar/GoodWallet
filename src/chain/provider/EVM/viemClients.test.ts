@@ -11,6 +11,7 @@ vi.hoisted(() => {
 
 import { AVAILABLE_EVM_CHAINS } from "@/chain/chains"
 import { getChainProvider } from "@/chain/provider/provider"
+import { getFailedTokenAddresses } from "@/chain/types"
 import { config } from "@/config"
 import { rpcUrls } from "@/ethers-utils/config"
 import { ZERO_ADDRESS } from "@/ethers-utils/constants"
@@ -350,7 +351,10 @@ describe("curated EVM fallback", () => {
 
   it("uses public multicall first and falls back to Alchemy only when multicall fails", async () => {
     const original = config.rpcUrls[1]
-    config.rpcUrls[1] = "https://eth-mainnet.g.alchemy.com/v2/test"
+    const originalEthersRpc = rpcUrls["1"]
+    const alchemyUrl = "https://eth-mainnet.g.alchemy.com/v2/test"
+    config.rpcUrls[1] = alchemyUrl
+    rpcUrls["1"] = alchemyUrl
     const native = {
       address: ZERO_ADDRESS,
       chainId: 1,
@@ -375,14 +379,18 @@ describe("curated EVM fallback", () => {
       { native },
     )
     try {
-      // When public multicall succeeds, Alchemy is not called.
+      // Even when ethers-utils rpcUrls["1"] is Alchemy, multicall hits public RPCs first.
+      failure = "ok"
+      requests.length = 0
       const amounts = await getChainProvider(1).getAmounts(1, tokens, account)
       expect(Number(amounts.get(ZERO_ADDRESS)?.toString())).toBe(2)
       expect(Number(amounts.get(token)?.toString())).toBe(123.45)
       expect(requests.some((r) => r.method === "eth_call")).toBe(true)
+      expect(requests.some((r) => r.url === alchemyUrl)).toBe(false)
       expect(
         requests.some((r) => r.method === "alchemy_getTokenBalances"),
       ).toBe(false)
+      expect(getFailedTokenAddresses(amounts)).toEqual([])
 
       // When public multicall fails on all RPCs, fall back to Alchemy.
       failure = "all"
@@ -395,8 +403,9 @@ describe("curated EVM fallback", () => {
         requests.some((r) => r.method === "alchemy_getTokenBalances"),
       ).toBe(true)
       expect(requests.some((r) => r.method === "eth_getBalance")).toBe(true)
+      expect(getFailedTokenAddresses(fallback)).toEqual([])
 
-      // A null/errored tracked token in Alchemy fallback is skipped instead of failing the chain.
+      // A null/errored tracked token in Alchemy fallback is skipped and recorded as failed.
       alchemyTrackedError = true
       requests.length = 0
       const partialFallback = await getChainProvider(1).getAmounts(
@@ -408,8 +417,10 @@ describe("curated EVM fallback", () => {
         4.2e-17,
       )
       expect(partialFallback.has(token)).toBe(false)
+      expect(getFailedTokenAddresses(partialFallback)).toEqual([token])
     } finally {
       config.rpcUrls[1] = original
+      rpcUrls["1"] = originalEthersRpc
     }
   })
 
