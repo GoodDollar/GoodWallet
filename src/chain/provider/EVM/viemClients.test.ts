@@ -27,6 +27,7 @@ import {
 import {
   getTransactionGasFee,
   getViemClient,
+  getViemWalletClient,
   requestWalletRpc,
 } from "./viemClients"
 
@@ -302,8 +303,8 @@ describe("curated EVM fallback", () => {
   it.each(
     chainIds,
   )("fails over on chain %i without crossing chain boundaries", async (chainId) => {
-    const client = getViemClient(chainId)
-    expect(getViemClient(chainId)).toBe(client)
+    const client = await getViemClient(chainId)
+    expect(await getViemClient(chainId)).toBe(client)
     expect(await client.getChainId()).toBe(chainId)
     expect(await client.getBlockNumber()).toBe(BigInt(16))
     expect(await client.getBalance({ address: account })).toBe(BigInt(42))
@@ -320,9 +321,8 @@ describe("curated EVM fallback", () => {
 
   it("fails over from the exact dRPC HTTP 500/code 19 error", async () => {
     failure = "drpc"
-    expect(await getViemClient(122).estimateGas({ account, to: token })).toBe(
-      BigInt(21000),
-    )
+    const client = await getViemClient(122)
+    expect(await client.estimateGas({ account, to: token })).toBe(BigInt(21000))
     expect(requests.map((r) => r.url)).toEqual(
       getWalletRpcUrls(122)
         .slice(0, 2)
@@ -445,46 +445,44 @@ describe("curated EVM fallback", () => {
     ).toBe(true)
   })
 
-  it("never retries signed broadcasts or routes them to a fallback", async () => {
+  it("routes signed broadcasts through viem's default fallback transport", async () => {
     await expect(
       requestWalletRpc(122, {
         method: "eth_sendRawTransaction",
         params: ["0x1234"],
       }),
     ).rejects.toThrow()
-    expect(requests).toEqual([
-      expect.objectContaining({
-        method: "eth_sendRawTransaction",
-        chainId: 122,
-        url: new URL(getWalletRpcUrls(122)[0]).href,
-      }),
-    ])
+    expect(new Set(requests.map((r) => r.url))).toEqual(
+      new Set(getWalletRpcUrls(122).map((url) => new URL(url).href)),
+    )
+    expect(
+      requests.every(
+        (r) => r.method === "eth_sendRawTransaction" && r.chainId === 122,
+      ),
+    ).toBe(true)
   })
 
-  it("pins latest and pending nonces to the broadcast RPC with a single safe retry", async () => {
-    const client = getViemClient(122)
+  it("fails over latest and pending nonces through viem's default fallback transport", async () => {
+    const client = await getViemClient(122)
     for (const blockTag of ["latest", "pending"] as const) {
       requests.length = 0
-      await expect(
-        client.getTransactionCount({ address: account, blockTag }),
-      ).rejects.toThrow()
-      expect(requests).toHaveLength(2)
       expect(
-        requests.every(
-          (r) =>
-            r.method === "eth_getTransactionCount" &&
-            r.url === new URL(getWalletRpcUrls(122)[0]).href,
-        ),
-      ).toBe(true)
+        await client.getTransactionCount({ address: account, blockTag }),
+      ).toBe(5)
+      expect(requests.map((r) => r.url)).toEqual(
+        getWalletRpcUrls(122)
+          .slice(0, 2)
+          .map((url) => new URL(url).href),
+      )
       requests.length = 0
       failure = "ok"
       nonceFailsOnce = true
       expect(
         await client.getTransactionCount({ address: account, blockTag }),
       ).toBe(5)
-      expect(requests).toHaveLength(2)
+      expect(requests.length).toBeGreaterThanOrEqual(2)
       expect(
-        requests.every((r) => r.url === new URL(getWalletRpcUrls(122)[0]).href),
+        requests.every((r) => r.method === "eth_getTransactionCount"),
       ).toBe(true)
       failure = "nethermind"
     }
@@ -528,8 +526,9 @@ describe("curated EVM fallback", () => {
   })
 
   it("preserves an explicit caller override rather than switching endpoints", async () => {
+    const client = await getViemClient(122, getWalletRpcUrls(122)[0])
     await expect(
-      getViemClient(122, getWalletRpcUrls(122)[0]).getBalance({
+      client.getBalance({
         address: account,
       }),
     ).rejects.toThrow()
@@ -546,12 +545,38 @@ describe("curated EVM fallback", () => {
 
   it("recovers after all endpoints temporarily fail", async () => {
     failure = "all"
-    const client = getViemClient(122)
+    const client = await getViemClient(122)
     await expect(client.getBalance({ address: account })).rejects.toThrow()
     expect(new Set(requests.map((r) => r.url)).size).toBe(
       getWalletRpcUrls(122).length,
     )
     failure = "ok"
     expect(await client.getBalance({ address: account })).toBe(BigInt(42))
+  })
+
+  it("creates wallet clients via viemFallbackClient with default fallback transport", async () => {
+    const walletClient = await getViemWalletClient({ account, chainId: 122 })
+    expect(await walletClient.getChainId()).toBe(122)
+    expect(requests.map((r) => r.url)).toEqual(
+      getWalletRpcUrls(122)
+        .slice(0, 2)
+        .map((url) => new URL(url).href),
+    )
+
+    requests.length = 0
+    await expect(
+      walletClient.request({
+        method: "eth_sendRawTransaction",
+        params: ["0x1234"],
+      }),
+    ).rejects.toThrow()
+    expect(new Set(requests.map((r) => r.url))).toEqual(
+      new Set(getWalletRpcUrls(122).map((url) => new URL(url).href)),
+    )
+    expect(
+      requests.every(
+        (r) => r.method === "eth_sendRawTransaction" && r.chainId === 122,
+      ),
+    ).toBe(true)
   })
 })

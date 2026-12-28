@@ -13,7 +13,6 @@ import {
 import type { SDKClient, SDKProvider } from "@lifi/sdk"
 import { proxy, ref } from "valtio"
 import { subscribeKey } from "valtio/utils"
-import { createWalletClient } from "viem"
 import {
   base,
   bsc,
@@ -26,7 +25,7 @@ import {
 } from "viem/chains"
 
 import { getWalletRpcUrls } from "@/chain/provider/EVM/rpcConfiguration"
-import { walletRpcTransport } from "@/chain/provider/EVM/viemClients"
+import { getViemWalletClient } from "@/chain/provider/EVM/viemClients"
 import { config } from "@/config"
 import { sessionState } from "@/login/context/SessionContext/storage"
 import type { ISigner } from "@/login/types"
@@ -89,20 +88,18 @@ const initializeLifi = async (signer: ISigner | undefined) => {
     ])
 
     const account = getViemAccount(signer.EVM)
-    const walletClient = createWalletClient({
+    const walletClient = await getViemWalletClient({
       account,
-      chain: mainnet,
-      transport: walletRpcTransport(mainnet.id),
+      chainId: mainnet.id,
     })
 
     const providers: SDKProvider[] = [
       EthereumProvider({
         getWalletClient: async () => walletClient,
         switchChain: async (chainId) =>
-          createWalletClient({
+          getViemWalletClient({
             account,
-            chain: chains.find((chain) => chain.id == chainId),
-            transport: walletRpcTransport(chainId),
+            chainId,
           }),
       }),
     ]

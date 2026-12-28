@@ -76,7 +76,9 @@ export const getEVMProvider = (): EVMProvider => {
             new Set([...tokensOfChain.keys()].map((key) => key.toLowerCase())),
           ),
           nativeToken
-            ? getViemClient(chainId).getBalance({ address: address as Address })
+            ? getViemClient(chainId).then((client) =>
+                client.getBalance({ address: address as Address }),
+              )
             : Promise.resolve(BigInt(0)),
         ])
         if (nativeToken && nativeBalanceWei > BigInt(0)) {
