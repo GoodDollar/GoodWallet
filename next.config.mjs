@@ -1,4 +1,13 @@
+import { mkdirSync, writeFileSync } from "node:fs"
+import path from "node:path"
 import { withSentryConfig } from "@sentry/nextjs/config"
+
+const publicDir = path.join(process.cwd(), "public")
+mkdirSync(publicDir, { recursive: true })
+writeFileSync(
+  path.join(publicDir, "version.json"),
+  JSON.stringify({ version: process.env.VERCEL_GIT_COMMIT_SHA }),
+)
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -93,6 +102,24 @@ const nextConfig = {
           {
             key: "Cache-Control",
             value: "public, max-age=604800, must-revalidate",
+          },
+        ],
+      },
+      {
+        source: "/version.json",
+        headers: [
+          {
+            key: "Cache-Control",
+            value:
+              "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
+          },
+          {
+            key: "Pragma",
+            value: "no-cache",
+          },
+          {
+            key: "Expires",
+            value: "0",
           },
         ],
       },

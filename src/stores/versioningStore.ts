@@ -18,7 +18,7 @@ const refreshVersion = async (): Promise<void> => {
   try {
     // A cached response can describe a previous deployment and make the
     // update prompt appear again after the page is refreshed.
-    const res = await fetch(`/api/version?t=${Date.now()}`, {
+    const res = await fetch(`/version.json?t=${Date.now()}`, {
       cache: "no-store",
     })
     if (!res.ok) {
