@@ -22,6 +22,7 @@ import { getAmounts } from "./multicall"
 import {
   DEFAULT_EVM_RPC_FALLBACKS,
   getWalletRpcUrls,
+  isAlchemyRpcUrl,
   parseRpcFallbackOverrides,
   resolveRpcUrls,
 } from "./rpcConfiguration"
@@ -177,7 +178,7 @@ beforeAll(() => {
           error: { code: -32603, message: "Transient nonce RPC error" },
         })
       }
-      const isAlchemyUrl = new URL(req.url).hostname.endsWith("alchemy.com")
+      const isAlchemyUrl = isAlchemyRpcUrl(req.url)
       if (
         (primary && failure === "nethermind") ||
         (failure === "all" && !(isAlchemyUrl && alchemyWorks))
