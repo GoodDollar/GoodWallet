@@ -54,7 +54,14 @@ const initSentryIdempotent = async (trackingState: TrackingState) => {
       }),
     ],
     tracePropagationTargets: [/^\/api\//],
-    sendDefaultPii: false,
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: false,
+      httpBodies: [],
+      urlQueryParams: false,
+      stackFrameVariables: false,
+    },
   })
 }
 
