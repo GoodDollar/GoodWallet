@@ -1,5 +1,4 @@
 import type { FixedNumber } from "ethers"
-import { imap } from "itertools"
 import { proxy } from "valtio"
 import { proxyMap, subscribeKey } from "valtio/utils"
 
@@ -20,6 +19,7 @@ type AmountsStore = {
   isLoading: boolean
   isValidating: boolean
   lastRefreshAllTimestamp: number
+  walletRevision: number
 }
 
 export const amountsStore = proxy<AmountsStore>({
@@ -27,6 +27,7 @@ export const amountsStore = proxy<AmountsStore>({
   isLoading: true,
   isValidating: false,
   lastRefreshAllTimestamp: 0,
+  walletRevision: 0,
 })
 
 export type TokensOfChain = NonNullable<ReturnType<Tokens["get"]>>
@@ -44,58 +45,90 @@ async function getAmountsForChain(
   return provider.getAmounts(chainId, tokensOfChain, address)
 }
 
+// Include every supported address family, not just EVM. A snapshot passed
+// by a rendered callback may belong to an older session.
+function walletKey(addresses: Addresses | undefined): string | undefined {
+  return addresses
+    ? JSON.stringify(
+        [...addresses.entries()].sort(([a], [b]) => a.localeCompare(b)),
+      )
+    : undefined
+}
+
+let activeWallet: string | undefined
+const pending = new Map<number, object>()
+
 export const refreshAmounts = async (
   tokens: Tokens | undefined,
   addresses: Addresses | undefined,
   chainId: number | "all",
 ) => {
-  if (!tokens || !addresses) {
+  const key = walletKey(addresses)
+  if (key !== walletKey(sessionState.addresses)) return
+
+  if (key !== activeWallet || !tokens || !addresses) {
+    activeWallet = key
+    // Invalidate all previous results, including an A -> B -> A switch.
+    pending.clear()
     amountsStore.amounts.clear()
     amountsStore.isLoading = true
+    amountsStore.isValidating = false
+    amountsStore.lastRefreshAllTimestamp = 0
+    amountsStore.walletRevision += 1
+  }
+  if (!tokens || !addresses) return
+
+  const entries =
+    chainId === "all"
+      ? [...tokens.entries()]
+      : [...tokens.entries()].filter(([id]) => id === chainId)
+
+  const requests = entries.map(([id, tokensOfChain]) => {
+    const attempt = {}
+    pending.set(id, attempt)
+    const isCurrent = () =>
+      pending.get(id) === attempt &&
+      activeWallet === key &&
+      walletKey(sessionState.addresses) === key
+    return { id, tokensOfChain, isCurrent }
+  })
+  amountsStore.isValidating = pending.size > 0
+  if (requests.length === 0) {
+    if (pending.size === 0) amountsStore.isLoading = false
     return
   }
 
-  try {
-    amountsStore.isValidating = true
-    if (chainId === "all") {
-      const promises = imap(
-        tokens.entries(),
-        async ([chainId, tokensOfChain]) =>
-          getAmountsForChain(tokensOfChain, addresses, chainId).then(
-            (amounts) => {
-              amountsStore.amounts.set(chainId, amounts)
-            },
-          ),
-      )
-      const r = await Promise.allSettled(promises)
-      //Log errors, if any
-      r.filter((p) => p.status === "rejected").forEach((p) =>
-        console.error(p.reason),
-      )
-    } else {
-      const tokensOfChain = tokens.get(chainId)
-      if (tokensOfChain) {
-        const amountsForChain = await getAmountsForChain(
-          tokensOfChain,
-          addresses,
-          chainId,
-        )
-        amountsStore.amounts.set(chainId, amountsForChain)
+  await Promise.all(
+    requests.map(async ({ id, tokensOfChain, isCurrent }) => {
+      try {
+        const amounts = await getAmountsForChain(tokensOfChain, addresses, id)
+        if (isCurrent()) amountsStore.amounts.set(id, amounts)
+      } catch (error) {
+        // Keep the last successful balance only for the current wallet.
+        if (isCurrent()) console.error(error)
+      } finally {
+        if (isCurrent()) {
+          pending.delete(id)
+          amountsStore.isValidating = pending.size > 0
+          if (pending.size === 0) amountsStore.isLoading = false
+        }
       }
-    }
-  } finally {
-    amountsStore.isLoading = false
-    amountsStore.isValidating = false
-  }
+    }),
+  )
 }
 refreshAmounts(tokensStore.tokens, sessionState.addresses, "all")
 subscribeKey(tokensStore, "tokens", (tokens) => {
   refreshAmounts(tokens, sessionState.addresses, "all")
 })
 
-subscribeKey(sessionState, "addresses", (addresses) => {
-  refreshAmounts(tokensStore.tokens, addresses, "all")
-})
+subscribeKey(
+  sessionState,
+  "addresses",
+  (addresses) => {
+    refreshAmounts(tokensStore.tokens, addresses, "all")
+  },
+  true,
+)
 
 setInterval(() => {
   const now = Date.now()

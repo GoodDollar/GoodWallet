@@ -141,8 +141,8 @@ function ClaimViewContent() {
 
   useEffect(() => {
     const refreshClaimPageStores = () => {
-      refreshIdentityStore()
-      refreshUbiStore("all")
+      refreshIdentityStore(false)
+      refreshUbiStore("all", false)
       refreshInviteStore()
     }
     refreshClaimPageStores()

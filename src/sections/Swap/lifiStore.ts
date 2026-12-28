@@ -13,7 +13,7 @@ import {
 import type { SDKClient, SDKProvider } from "@lifi/sdk"
 import { proxy, ref } from "valtio"
 import { subscribeKey } from "valtio/utils"
-import { createWalletClient, http } from "viem"
+import { createWalletClient } from "viem"
 import {
   base,
   bsc,
@@ -25,6 +25,8 @@ import {
   xdc,
 } from "viem/chains"
 
+import { getWalletRpcUrls } from "@/chain/provider/EVM/rpcConfiguration"
+import { walletRpcTransport } from "@/chain/provider/EVM/viemClients"
 import { config } from "@/config"
 import { sessionState } from "@/login/context/SessionContext/storage"
 import type { ISigner } from "@/login/types"
@@ -56,10 +58,10 @@ const getLifiRpcUrls = () => {
   // LI.FI does its own balance reads during execution, so use the same
   // configured RPCs as the rest of the app instead of public defaults.
   const rpcUrls: Record<number, string[]> = {}
-  for (const [chainId, rpcUrl] of Object.entries({
-    ...config.rpcUrls,
-    ...config.solanaRpcsUrls,
-  })) {
+  for (const chain of chains) {
+    rpcUrls[chain.id] = getWalletRpcUrls(chain.id)
+  }
+  for (const [chainId, rpcUrl] of Object.entries(config.solanaRpcsUrls)) {
     if (rpcUrl) rpcUrls[Number(chainId)] = [rpcUrl]
   }
   return rpcUrls
@@ -90,7 +92,7 @@ const initializeLifi = async (signer: ISigner | undefined) => {
     const walletClient = createWalletClient({
       account,
       chain: mainnet,
-      transport: http(config.rpcUrls[mainnet.id]),
+      transport: walletRpcTransport(mainnet.id),
     })
 
     const providers: SDKProvider[] = [
@@ -100,7 +102,7 @@ const initializeLifi = async (signer: ISigner | undefined) => {
           createWalletClient({
             account,
             chain: chains.find((chain) => chain.id == chainId),
-            transport: http(config.rpcUrls[chainId]),
+            transport: walletRpcTransport(chainId),
           }),
       }),
     ]
