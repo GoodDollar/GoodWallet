@@ -5,12 +5,8 @@ import {
   integer,
   pgTable,
   primaryKey,
-  timestamp,
-  uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core"
-
-import { lower } from "./utils"
 
 export const tokensTable = pgTable(
   "tokens",
@@ -31,16 +27,4 @@ export const tokensTable = pgTable(
     index("chainId_idx").on(table.chainId),
     index("address_idxs").on(table.address),
   ],
-)
-
-export const airdropUsers = pgTable(
-  "airdrop",
-  {
-    id: varchar("id"),
-    email: varchar("email"),
-    username: varchar("username"),
-    evmAddress: varchar("evmAddress").primaryKey(),
-    timestamp: timestamp().notNull().defaultNow(),
-  },
-  (table) => [uniqueIndex("evmAddressUniqueIndex").on(lower(table.evmAddress))],
 )

@@ -3,9 +3,6 @@
 import { NextResponse } from "next/server"
 import type { TokensResponse } from "@lifi/sdk"
 
-import { AnalyticsEventTypes } from "@/analytics/types"
-
-import { capture } from "../tracking/amplitude"
 import { dbContext } from "./dbContext"
 import { getTokensFromLiFi } from "./lifiUtils"
 import {
@@ -48,16 +45,6 @@ export async function GET() {
         ({ chainId, updatedAt, logoURI, ...rest }) => rest,
       )
     }
-
-    const amountOfTokens = Object.values(tokensResponse).reduce(
-      (total, tokensPerChain) => (total += tokensPerChain.length),
-      0,
-    )
-
-    capture({
-      type: AnalyticsEventTypes.TokensSavedPerChain,
-      amountOfTokens,
-    })
 
     return NextResponse.json({ tokens: tokensResponse }, headers)
   } catch (e: unknown) {

@@ -15,20 +15,8 @@ import {
 import type { SUPPORTED_UTXO_FAMILIES } from "@/chain/provider/Bitcoin/types"
 import type { SUPPORTED_XRP_FAMILIES } from "@/chain/provider/XRP/types"
 
-type VercelConfig = {
-  currentCommitGitSha: string
-}
-
-export const registerAddressPostAPIKey = {
-  apiKey: process.env.AIRDROP_API_KEY as string,
-}
-
 export const amplitudeConfig = {
   apiKey: process.env.NEXT_PUBLIC_AMPLITUDE_API_KEY as string,
-}
-
-export const newVercelConfig: VercelConfig = {
-  currentCommitGitSha: process.env.VERCEL_GIT_COMMIT_SHA as string,
 }
 
 type DbConfig = {

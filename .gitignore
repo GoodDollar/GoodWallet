@@ -57,6 +57,7 @@ yarn-error.log*
 src/app/api/storage/local_cache.json
 /data
 drizzle-neon
+public/version.json
 
 # vscode
 .vscode
