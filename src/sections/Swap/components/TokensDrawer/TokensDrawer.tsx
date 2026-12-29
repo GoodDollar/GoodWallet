@@ -23,6 +23,7 @@ import type { TokenBalance, TokenIdentifier, TokenInfo } from "@/tokens/types"
 import { useTranslation } from "@/translations"
 
 import { TokenInfoSlider } from "../TokenInfoSlider/TokenInfoSlider"
+import { type ChainSelection, resolveChainSelection } from "./chainSelection"
 import styles from "./TokensDrawer.module.css"
 
 // ─────────────────────────────────────────────────────────────
@@ -35,7 +36,6 @@ type Token = TokenIdentifier & TokenInfo
 type FullToken = { token: Token; balance?: TokenBalance; priceUsd?: string }
 
 type TokenFilterMode = "onlyTokensWithBalance" | "allTokens"
-type ChainSelection = number | "all"
 
 interface TokensDrawerProps {
   isOpen: boolean
@@ -67,7 +67,8 @@ export const TokensDrawer = ({
   const [searchQuery, setSearchQuery] = useState("")
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(searchQuery)
 
-  const [selectedChainId, setSelectedChainId] = useState<ChainSelection>("all")
+  const [requestedChainId, setRequestedChainId] =
+    useState<ChainSelection>("all")
   const [detailsToken, setDetailsToken] = useState<Token>()
   const selectedCurrency = useSelectedCurrency()
 
@@ -82,7 +83,7 @@ export const TokensDrawer = ({
   // Reset chain filter when drawer opens with a default chain
   useEffect(() => {
     if (!selectedToken && defaultChainId && isOpen) {
-      setSelectedChainId(defaultChainId)
+      setRequestedChainId(defaultChainId)
     }
   }, [selectedToken, defaultChainId, isOpen])
 
@@ -115,6 +116,12 @@ export const TokensDrawer = ({
     const chainIds = new Set(filteredFullTokens.map((ft) => ft.token.chainId))
     return AVAILABLE_CHAINS_IDS.filter((chainId) => chainIds.has(chainId))
   }, [filteredFullTokens])
+
+  // Chain actually applied: the requested one unless filtering left it empty
+  const selectedChainId = resolveChainSelection(
+    requestedChainId,
+    availableChainIds,
+  )
 
   const filteredFullTokensForSelectedChain = useMemo(() => {
     return selectedChainId === "all"
@@ -176,7 +183,7 @@ export const TokensDrawer = ({
           <ChainPillList
             chainIds={availableChainIds}
             selectedChainId={selectedChainId}
-            onSelectChain={setSelectedChainId}
+            onSelectChain={setRequestedChainId}
           />
 
           {/* ─── Search input with clear button ─── */}
