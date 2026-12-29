@@ -282,6 +282,7 @@ export default function RouteSlider(
 
   const handleReview = useCallback(async () => {
     if (!selectedRoute) return
+    const initialAccountToken = activityHistoryStore.getCurrentAccountToken()
 
     const { title, acceptBtnText, rejectBtnText } = translations.swap.swapDialog
     const dialogStatus = await openSwapDialog({
@@ -291,10 +292,13 @@ export default function RouteSlider(
       route: selectedRoute,
     })
 
-    if (dialogStatus !== "accepted") {
+    if (
+      dialogStatus !== "accepted" ||
+      activityHistoryStore.getCurrentAccountToken() !== initialAccountToken
+    ) {
       return
     }
-    await executeSelectedRoute(selectedRoute)
+    await executeSelectedRoute(selectedRoute, initialAccountToken)
   }, [
     selectedRoute,
     translations,
@@ -304,7 +308,10 @@ export default function RouteSlider(
     addPropagatingTx,
   ])
 
-  const executeSelectedRoute = async (selectedRoute: Route) => {
+  const executeSelectedRoute = async (
+    selectedRoute: Route,
+    initialAccountToken: number,
+  ) => {
     const formattedAmount = formatTokenAmount(
       formatUnits(selectedRoute.fromAmount, selectedRoute.fromToken.decimals),
       selectedRoute.fromToken.symbol,
@@ -328,14 +335,30 @@ export default function RouteSlider(
     }, 40_000)
     setIsSwapping(true)
 
+    // Route execution can outlive the session that started it; UI resets and
+    // redirects must only run for the account that initiated the swap.
+    const isInitiatingAccountActive = () =>
+      activityHistoryStore.getCurrentAccountToken() === initialAccountToken
+
     try {
       if (!lifiClient) {
         throw new Error(`LiFi not initialised`)
       }
       const { executeRoute } = await import("@lifi/sdk")
+      if (
+        activityHistoryStore.getCurrentAccountToken() !== initialAccountToken
+      ) {
+        throw new Error("Session changed before route execution")
+      }
       const routeExtendedPromise = executeRoute(lifiClient, selectedRoute, {
         //This is always called, before signing the transactions
         updateTransactionRequestHook: async (tx) => {
+          if (
+            activityHistoryStore.getCurrentAccountToken() !==
+            initialAccountToken
+          ) {
+            throw new Error("Session changed during route execution")
+          }
           if (!tx.chainId) {
             return tx
           }
@@ -397,7 +420,7 @@ export default function RouteSlider(
           const allStepsDone = updatedRoute.steps.every(
             (step) => step.execution?.status === "DONE",
           )
-          if (allStepsDone) {
+          if (allStepsDone && isInitiatingAccountActive()) {
             clearStore()
             handleRedirectAfterSwap()
           }
@@ -429,7 +452,7 @@ export default function RouteSlider(
       if (allStepsSucceeded) {
         const propagatingTxs = getPropagatingTxs(routeExtended)
         for (const tx of propagatingTxs) {
-          addPropagatingTx(tx)
+          addPropagatingTx(tx, initialAccountToken)
         }
 
         captureEvent({
@@ -448,7 +471,6 @@ export default function RouteSlider(
         })
         mutateBalances(selectedRoute.fromChainId)
         mutateBalances(selectedRoute.toChainId)
-        clearStore()
 
         updateToast({
           id: notifId,
@@ -457,7 +479,10 @@ export default function RouteSlider(
           status: "success",
         })
 
-        handleRedirectAfterSwap()
+        if (isInitiatingAccountActive()) {
+          clearStore()
+          handleRedirectAfterSwap()
+        }
       } else {
         throw new Error("Not all steps succeeded!")
       }

@@ -29,7 +29,19 @@ export const ActivityHistory = () => {
   const { addresses } = useSessionContext()
   const [isOpen, setIsOpen] = useState(false)
   const [isChainSelectorOpen, setIsChainSelectorOpen] = useState(false)
-  const [item, setItem] = useState<ActivityHistoryItem>()
+  // Only the row identity is stored; the drawer item is resolved from the live
+  // history so an open drawer reflects status changes (e.g. unconfirmed -> mined).
+  // A tx hash alone is not unique: one tx can yield several transfer rows, even
+  // of the same token, so the transfer endpoints and amount are part of the identity.
+  const [expandedTx, setExpandedTx] = useState<{
+    chainId: number
+    txHash: string
+    tokenAddress: string
+    direction: ActivityHistoryItem["direction"]
+    from: string
+    to: string
+    amount: string
+  }>()
   const { isLoading, refreshHistory } = useSnapshot(activityHistoryStore)
   const perChain = useSnapshot(activityHistoryStore).perChain
   const { tokens, prices } = useTokenBalances()
@@ -42,7 +54,15 @@ export const ActivityHistory = () => {
 
   const onExpandItem = useCallback(
     (item: ActivityHistoryItem) => () => {
-      setItem(item)
+      setExpandedTx({
+        chainId: item.chainId,
+        txHash: item.txHash,
+        tokenAddress: item.tokenAddress,
+        direction: item.direction,
+        from: item.from,
+        to: item.to,
+        amount: item.amount,
+      })
       captureEvent({
         type: AnalyticsEventTypes.ActivityHistoryExpand,
         txHash: item.txHash,
@@ -81,6 +101,7 @@ export const ActivityHistory = () => {
         })
         .filter(
           (tx) =>
+            tx.status === "submitted-unconfirmed" ||
             tokens?.getBy({
               chainId: tx.chainId,
               address: tx.tokenAddress,
@@ -101,6 +122,10 @@ export const ActivityHistory = () => {
             label:
               tx.method ??
               (tx.txDirection === TxDirection.INCOMING ? "Received" : "Sent"),
+            statusLabel:
+              tx.status === "submitted-unconfirmed"
+                ? translations.send.submittedUnconfirmed
+                : undefined,
             name: token?.name ?? "",
             from: tx.from,
             to: tx.to,
@@ -117,7 +142,7 @@ export const ActivityHistory = () => {
           }
         })
     },
-    [tokens, prices, selectedChainId],
+    [tokens, prices, selectedChainId, translations.send.submittedUnconfirmed],
   )
 
   const normalizedTransactions = useMemo(() => {
@@ -127,6 +152,22 @@ export const ActivityHistory = () => {
       )
       .sort((a, b) => b.timeStamp.getTime() - a.timeStamp.getTime())
   }, [perChain, mapTxListToActivityHistoryItemList])
+
+  const expandedItem = useMemo(
+    () =>
+      expandedTx &&
+      normalizedTransactions.find(
+        (tx) =>
+          tx.chainId === expandedTx.chainId &&
+          tx.txHash.toLowerCase() === expandedTx.txHash.toLowerCase() &&
+          tx.tokenAddress === expandedTx.tokenAddress &&
+          tx.direction === expandedTx.direction &&
+          tx.from === expandedTx.from &&
+          tx.to === expandedTx.to &&
+          tx.amount === expandedTx.amount,
+      ),
+    [expandedTx, normalizedTransactions],
+  )
 
   const normalizedTransactionFilteredBySelectedChain = useMemo(() => {
     return normalizedTransactions
@@ -208,8 +249,8 @@ export const ActivityHistory = () => {
         </Box>
       </Drawer>
 
-      <Drawer open={isOpen} onClose={() => setIsOpen(false)}>
-        {item && <SliderItem {...item} />}
+      <Drawer open={isOpen && !!expandedItem} onClose={() => setIsOpen(false)}>
+        {expandedItem && <SliderItem {...expandedItem} />}
       </Drawer>
     </div>
   )

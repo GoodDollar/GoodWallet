@@ -21,7 +21,7 @@ import {
 import { useFormSnapshot } from "../../hooks/form"
 import { useSelectedTokens } from "../../hooks/transaction"
 import style from "../../SendView.module.css"
-import type { DetailsProps } from "./types"
+import type { DetailsProps, SendSubmission } from "./types"
 
 export const EVMDialogDetails = ({
   setSubmitTransaction,
@@ -57,8 +57,8 @@ export const EVMDialogDetails = ({
     setSubmitTransaction(handleSubmitTransaction)
   }, [submitTransaction, setSubmitTransaction])
 
-  const handleSubmitTransaction = async () => {
-    const { trxMinedPromise } = await submitTransaction()
+  const handleSubmitTransaction = async (submission: SendSubmission) => {
+    const { trxMinedPromise } = await submitTransaction(submission)
     await trxMinedPromise
   }
 

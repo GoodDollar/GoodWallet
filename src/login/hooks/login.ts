@@ -2,6 +2,7 @@ import { useCallback } from "react"
 import type { CustomAuthLoginParams } from "@toruslabs/customauth"
 
 import { getPrivateKeySession } from "../adapters/privatekey"
+import { getReownSession } from "../reown"
 import { getTorusSession, type TorusNetwork, torusLogin } from "../torus"
 import type { ISignerSession } from "../types"
 import { useSessionContext } from "./context"
@@ -35,6 +36,9 @@ export const useTorusLogin = (
   network: TorusNetwork,
   web3authClientId: string,
 ) => useLogin(async () => getTorusSession(network, web3authClientId))
+
+export const useReownLogin = () =>
+  useLogin(async () => getReownSession("direct", "existing_wallet"))
 
 const useLogin = (
   connectSession: () => Promise<ISignerSession>,

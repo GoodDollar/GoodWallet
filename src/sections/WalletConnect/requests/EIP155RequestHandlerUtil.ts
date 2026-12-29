@@ -4,7 +4,6 @@ import {
 } from "@walletconnect/jsonrpc-utils"
 import type { SignClientTypes } from "@walletconnect/types"
 import { getSdkError } from "@walletconnect/utils"
-import type { AbstractSigner } from "ethers"
 
 import { getEthersProvider } from "ethers-utils"
 
@@ -14,6 +13,7 @@ import {
   getSignParamsMessage,
   getSignTypedDataParamsData,
 } from "../utils/HelperUtils"
+import type { WalletWrapper } from "../utils/WalletWrapper"
 
 type RequestEventArgs = Omit<
   SignClientTypes.EventArguments["session_request"],
@@ -21,7 +21,7 @@ type RequestEventArgs = Omit<
 >
 
 export async function approveEIP155Request(
-  wallet: AbstractSigner,
+  wallet: WalletWrapper,
   requestEvent: RequestEventArgs,
 ) {
   const { params, id } = requestEvent
@@ -30,7 +30,11 @@ export async function approveEIP155Request(
   switch (request.method) {
     case EIP155_SIGNING_METHODS.PERSONAL_SIGN:
       try {
-        const message = getSignParamsMessage(request.params, "bytes")
+        const message = getSignParamsMessage(
+          request.params,
+          "bytes",
+          wallet.address,
+        )
         const signedMessage = await wallet.signMessage(message)
         return formatJsonRpcResult(id, signedMessage)
       } catch (error) {
@@ -53,7 +57,7 @@ export async function approveEIP155Request(
           domain,
           types,
           message: data,
-        } = getSignTypedDataParamsData(request.params)
+        } = getSignTypedDataParamsData(request.params, wallet.address)
 
         // https://github.com/ethers-io/ethers.js/issues/687#issuecomment-714069471
         delete types.EIP712Domain
@@ -74,15 +78,26 @@ export async function approveEIP155Request(
     case EIP155_SIGNING_METHODS.ETH_SEND_TRANSACTION:
       try {
         //ChainId of format e.g. eip155:1 for Ethereum Mainnet
-        const provider = getEthersProvider(Number(chainId.split(":")[1]))
+        const internalChainId = Number(chainId.split(":")[1])
+        const provider = getEthersProvider(internalChainId)
         const sendTransaction = request.params[0]
         if (sendTransaction.gas && !sendTransaction.gasLimit) {
           sendTransaction.gasLimit = sendTransaction.gas
         }
-        const connectedWallet = wallet.connect(provider)
-        const hash = await connectedWallet.sendTransaction(sendTransaction)
-        const receipt = typeof hash === "string" ? hash : hash?.hash // TODO improve interface
-        return formatJsonRpcResult(id, receipt)
+        // The user approved the request's chain; a differing chainId inside the
+        // transaction must be rejected rather than silently rewritten.
+        if (
+          sendTransaction.chainId != null &&
+          Number(sendTransaction.chainId) !== internalChainId
+        ) {
+          throw new Error(
+            "Transaction chainId does not match the requested network",
+          )
+        }
+        const hash = await wallet
+          .connect(provider)
+          .sendTransactionHash({ ...sendTransaction, chainId: internalChainId })
+        return formatJsonRpcResult(id, hash)
       } catch (error) {
         console.error(error)
         const message =

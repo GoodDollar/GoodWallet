@@ -1,9 +1,9 @@
 "use client"
 
-import { useCallback } from "react"
+import { useCallback, useMemo } from "react"
 import { useSnapshot } from "valtio"
 
-import { AVAILABLE_CHAINS } from "@/chain/chains"
+import { AVAILABLE_CHAINS, isChainAvailableForAddresses } from "@/chain/chains"
 import { expireUtxoCache } from "@/chain/provider/Bitcoin/balanceCache"
 import { isSupportedFamily } from "@/chain/provider/Bitcoin/types"
 import { sessionState } from "@/login/context/SessionContext/storage"
@@ -69,8 +69,23 @@ export function useTokenBalances(): {
     [tokens, addresses],
   )
 
+  // Hide chains the session has no address for (e.g. non-EVM on connected wallets).
+  const availableTokens = useMemo(() => {
+    const source = tokensStore.tokens
+    if (!tokens || !source || !addresses) return tokens
+    const entries = Array.from(source).filter(([chainId]) =>
+      isChainAvailableForAddresses(chainId, addresses),
+    )
+    if (entries.length === source.size) return tokens
+    const filtered: Tokens = Object.assign(new Map(entries), {
+      getBy: source.getBy,
+      getNativeBy: source.getNativeBy,
+    })
+    return filtered
+  }, [tokens, addresses])
+
   return {
-    tokens,
+    tokens: availableTokens,
     prices,
     balances,
     isLoading,

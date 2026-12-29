@@ -2,6 +2,7 @@ import type { FixedNumber } from "ethers"
 import { proxy } from "valtio"
 import { proxyMap, subscribeKey } from "valtio/utils"
 
+import { isChainAvailableForAddresses } from "@/chain/chains"
 import { getChainProvider } from "@/chain/provider/provider"
 import { sessionState } from "@/login/context/SessionContext/storage"
 import type { Addresses } from "@/login/types"
@@ -83,15 +84,17 @@ export const refreshAmounts = async (
       ? [...tokens.entries()]
       : [...tokens.entries()].filter(([id]) => id === chainId)
 
-  const requests = entries.map(([id, tokensOfChain]) => {
-    const attempt = {}
-    pending.set(id, attempt)
-    const isCurrent = () =>
-      pending.get(id) === attempt &&
-      activeWallet === key &&
-      walletKey(sessionState.addresses) === key
-    return { id, tokensOfChain, isCurrent }
-  })
+  const requests = entries
+    .filter(([id]) => isChainAvailableForAddresses(id, addresses))
+    .map(([id, tokensOfChain]) => {
+      const attempt = {}
+      pending.set(id, attempt)
+      const isCurrent = () =>
+        pending.get(id) === attempt &&
+        activeWallet === key &&
+        walletKey(sessionState.addresses) === key
+      return { id, tokensOfChain, isCurrent }
+    })
   amountsStore.isValidating = pending.size > 0
   if (requests.length === 0) {
     if (pending.size === 0) amountsStore.isLoading = false

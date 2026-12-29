@@ -7,11 +7,14 @@ import { Button, Icon } from "ui"
 
 import { useTranslation } from "translations"
 import { config } from "@/config"
+import { useSessionContext } from "@/login"
+import { isExistingWalletLoginEnabled } from "@/login/reown"
 import { isDeltaMobile } from "@/utils/getClientEnvironment"
 import { postMessageToReactNative } from "@/utils/messageReactNative"
 
 import { useDefaultLoginMethod } from "../useDefaultLoginMethod"
 import {
+  ExistingWalletLoginButton,
   FacebookLoginButton,
   GoogleLoginButton,
   PrivateKeyLoginButton,
@@ -21,20 +24,27 @@ import { Onboarding } from "./Onboarding"
 
 export default function LoginDefault() {
   const { translations } = useTranslation()
+  const { reconnectReason } = useSessionContext()
   const [showOthers, setShowOthers] = useState(false)
   const { defaultLoginMethod } = useDefaultLoginMethod()
   const showWelcomeDialog = useLocalStorageValue<boolean>("ShowWelcomeDialog", {
     defaultValue: true,
   })
   const loginTranslations = translations.login
+  const isExistingWalletEnabled = isExistingWalletLoginEnabled()
+  const showReconnect = !!reconnectReason && isExistingWalletEnabled
+  const defaultMethod = showReconnect
+    ? "existingwallet"
+    : defaultLoginMethod.value
 
   const btns = useMemo(() => {
     const { google, facebook, pwless, testLogin } = config.enabledLoginOptions
 
-    const isFacebookDefault = defaultLoginMethod.value === "facebook"
-    const isGoogleDefault = defaultLoginMethod.value === "google"
-    const isPwlessDefault = defaultLoginMethod.value === "pwless"
-    const isTestLoginDefault = defaultLoginMethod.value === "testlogin"
+    const isFacebookDefault = defaultMethod === "facebook"
+    const isGoogleDefault = defaultMethod === "google"
+    const isPwlessDefault = defaultMethod === "pwless"
+    const isExistingWalletDefault = defaultMethod === "existingwallet"
+    const isTestLoginDefault = defaultMethod === "testlogin"
 
     return [
       {
@@ -56,6 +66,14 @@ export default function LoginDefault() {
         isEnabled: pwless,
       },
       {
+        method: "existingWallet",
+        element: (
+          <ExistingWalletLoginButton isDefault={isExistingWalletDefault} />
+        ),
+        isDefault: isExistingWalletDefault,
+        isEnabled: isExistingWalletEnabled,
+      },
+      {
         method: "testLogin",
         element: (
           <PrivateKeyLoginButton
@@ -70,7 +88,12 @@ export default function LoginDefault() {
           testLogin.enabled && testLogin.masterSeed && testLogin.userName,
       },
     ]
-  }, [defaultLoginMethod.value])
+  }, [defaultMethod, isExistingWalletEnabled])
+
+  // A stored default can point to a method that is now disabled; in that case
+  // list every enabled method instead of rendering an empty login screen.
+  const hasEnabledDefault = btns.some((btn) => btn.isEnabled && btn.isDefault)
+  const shouldListOtherMethods = showOthers || !hasEnabledDefault
 
   if (showWelcomeDialog.value)
     return (
@@ -109,25 +132,36 @@ export default function LoginDefault() {
               {loginTranslations.signinText}
             </h2>
 
+            {showReconnect && (
+              <p role="status" className="text-center">
+                {reconnectReason === "accountChanged"
+                  ? loginTranslations.existingWalletAccountChanged
+                  : reconnectReason === "disconnected"
+                    ? loginTranslations.existingWalletDisconnected
+                    : loginTranslations.existingWalletRestoreFailed}
+              </p>
+            )}
+
             {/* Default method */}
             {btns.find((btn) => btn.isEnabled && btn.isDefault)?.element}
 
-            {showOthers &&
+            {shouldListOtherMethods &&
               btns
                 .filter((btn) => !btn.isDefault && btn.isEnabled)
                 .map((btn) => <div key={btn.method}>{btn.element}</div>)}
 
             {/* Show others */}
-            {!showOthers && btns.filter((btn) => btn.isEnabled).length > 1 && (
-              <div className="animate-bounce animation-delay-5s">
-                <Button
-                  variant="outlined"
-                  full
-                  text="Other sign in options ▼"
-                  onClick={() => setShowOthers(true)}
-                />
-              </div>
-            )}
+            {!shouldListOtherMethods &&
+              btns.filter((btn) => btn.isEnabled).length > 1 && (
+                <div className="animate-bounce animation-delay-5s">
+                  <Button
+                    variant="outlined"
+                    full
+                    text="Other sign in options ▼"
+                    onClick={() => setShowOthers(true)}
+                  />
+                </div>
+              )}
           </div>
         </div>
       </div>

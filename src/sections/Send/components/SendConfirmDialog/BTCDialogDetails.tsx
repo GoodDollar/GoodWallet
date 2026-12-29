@@ -21,7 +21,7 @@ import { useNetworkFeePerByteSats } from "../../hooks/btcTransaction"
 import { useFormSnapshot } from "../../hooks/form"
 import { useSelectedTokens } from "../../hooks/transaction"
 import style from "../../SendView.module.css"
-import type { DetailsProps } from "./types"
+import type { DetailsProps, SubmitSendTransaction } from "./types"
 
 export const BTCDialogDetails = ({
   setSubmitTransaction,
@@ -67,7 +67,8 @@ export const BTCDialogDetails = ({
           const signers = sessionSnap.signer
           const signer = signers[chainProvider.family]
           if (!signer) {
-            throw new Error("Signer not found")
+            // e.g. connected EVM-only wallets; leave the form invalid.
+            return
           }
 
           const amountSats = parseUnits(amountInCrypto, selectedToken.decimals)
@@ -94,19 +95,24 @@ export const BTCDialogDetails = ({
                 )
               setTotalFee(bytesRequired * feePerByteSats)
 
-              const signAndBroadcast = () => {
+              const signAndBroadcast: SubmitSendTransaction = ({
+                accountToken,
+              }) => {
                 const recordPendingTx = (txId: string, method = "Sent") =>
-                  addPropagatingTx({
-                    hash: txId,
-                    chainId: selectedToken.chainId,
-                    method,
-                    from: signer.address,
-                    to: toAddress,
-                    tokenAddress: selectedToken.address,
-                    amount: amountInCrypto,
-                    timestamp: new Date().getTime() / 1000,
-                    txDirection: TxDirection.OUTGOING,
-                  })
+                  addPropagatingTx(
+                    {
+                      hash: txId,
+                      chainId: selectedToken.chainId,
+                      method,
+                      from: signer.address,
+                      to: toAddress,
+                      tokenAddress: selectedToken.address,
+                      amount: amountInCrypto,
+                      timestamp: new Date().getTime() / 1000,
+                      txDirection: TxDirection.OUTGOING,
+                    },
+                    accountToken,
+                  )
 
                 return signer
                   .signPsbt(psbt)

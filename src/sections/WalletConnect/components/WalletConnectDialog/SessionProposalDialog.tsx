@@ -2,12 +2,12 @@ import type { ProposalTypes, SignClientTypes } from "@walletconnect/types"
 import { Icon, Text } from "ui"
 
 import { useTranslation } from "translations"
-import { AVAILABLE_CHAINS, AVAILABLE_CHAINS_IDS } from "@/chain/chains"
+import { AVAILABLE_CHAINS, isChainAvailableForAddresses } from "@/chain/chains"
 import { ChainIcon } from "@/components/Typo/ChainIcon"
 import { truncateString } from "@/components/Utils/format"
 import { type Addresses, useSessionContext } from "@/login"
 
-import { getInternalChainId } from "../../utils/HelperUtils"
+import { getInternalChainId, getNamespaceChains } from "../../utils/HelperUtils"
 import { SessionsHeader } from "../SessionsHeader/SessionsHeader"
 import { getIcon } from "./utils"
 import styles from "./WalletConnectDialog.module.css"
@@ -22,18 +22,15 @@ export const extractChainIds = (
     | ProposalTypes.RequiredNamespaces,
 ) =>
   Object.entries(nameSpace)
-    .flatMap(([, required]) => {
-      if (!required.chains) {
-        return undefined
-      }
-      return required.chains.map((chain) => {
+    .flatMap(([namespaceKey, namespace]) =>
+      getNamespaceChains(namespaceKey, namespace).map((chain) => {
         try {
           return getInternalChainId(chain)
         } catch {
           return undefined
         }
-      })
-    })
+      }),
+    )
     .filter((c) => c !== undefined)
 
 const getTruncatedAddressForChainId = (
@@ -56,7 +53,7 @@ export const SessionProposalDialog = ({ sessionProposal }: Props) => {
   )
   const optionalChainIds: number[] = extractChainIds(
     sessionProposal.params.optionalNamespaces,
-  ).filter((chainId) => AVAILABLE_CHAINS_IDS.includes(chainId))
+  ).filter((chainId) => isChainAvailableForAddresses(chainId, addresses))
 
   const listOfChainIds = [...requiredChainIds, ...optionalChainIds]
 

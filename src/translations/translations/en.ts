@@ -33,6 +33,17 @@ const en: TypedTranslations = {
     google: "Continue with Google",
     facebook: "Continue with Facebook",
     pwdless: "Continue via SMS code",
+    existingWallet: "Connect Wallet",
+    existingWalletCancelled: "Wallet connection was cancelled",
+    existingWalletFailed: "Could not connect your wallet. Please try again",
+    existingWalletAccountChanged:
+      "Your wallet account changed. Please connect your wallet again",
+    existingWalletDisconnected:
+      "Your wallet disconnected. Please connect your wallet again",
+    existingWalletRestoreFailed:
+      "We couldn't reconnect your wallet. Please connect your wallet again",
+    evmOnlyNotice:
+      "Connected wallets support EVM networks only. Bitcoin, Dogecoin, Solana and XRP are not available.",
     legalText: {
       preText: "By signing in and entering, you're accepting our",
       terms: "Terms of use",
@@ -167,6 +178,7 @@ const en: TypedTranslations = {
     sendFailure: "Failed to send",
     sending: "Sending",
     sendSuccess: "Succesfully sent",
+    submittedUnconfirmed: "Submitted · Unconfirmed",
     title: "Send",
     to: "To",
     toPlaceholder: {
