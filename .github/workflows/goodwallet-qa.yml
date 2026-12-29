@@ -1,0 +1,266 @@
+name: Promote pull request to QA / redeploy QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Open same-repository PR targeting main (blank: redeploy current QA branch)'
+        type: string
+        required: false
+        default: ''
+      allow_shared_production_token_database:
+        description: 'Explicitly permit QA to use the production token database for this run'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: goodwallet-qa-and-testing
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  qa:
+    name: Check, promote and deploy QA
+    if: github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: read
+
+    steps:
+      - name: Checkout trusted workflow source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Preserve QA preflight
+        run: cp .github/scripts/check-qa-environment.sh "$RUNNER_TEMP/check-qa-environment.sh"
+
+      - name: Verify QA environment and database policy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          ALLOW_SHARED_PRODUCTION_TOKEN_DATABASE: ${{ inputs.allow_shared_production_token_database }}
+        run: bash "$RUNNER_TEMP/check-qa-environment.sh"
+
+      - name: Prepare QA candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          authorization="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$authorization"
+          authenticated_git() {
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $authorization" "$@"
+          }
+          authenticated_git fetch --no-tags origin \
+            refs/heads/main:refs/remotes/origin/main \
+            refs/heads/qa-and-testing:refs/remotes/origin/qa-and-testing
+          qa_sha="$(git rev-parse origin/qa-and-testing)"
+          main_sha="$(git rev-parse origin/main)"
+          git switch -C qa-and-testing "$qa_sha"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pr_sha=""
+
+          if [[ -n "$PR_NUMBER" ]]; then
+            [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || {
+              echo "::error::PR number must be a positive integer."
+              exit 1
+            }
+            pr_sha="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+              jq -er --arg repo "$GITHUB_REPOSITORY" '
+                select(.state == "open" and .base.ref == "main"
+                  and .base.repo.full_name == $repo and .head.repo.full_name == $repo) |
+                .head.sha | select(test("^[0-9a-f]{40}$"))
+              ')" || {
+                echo "::error::Expected an open same-repository PR targeting main."
+                exit 1
+              }
+            authenticated_git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+            [[ "$(git rev-parse FETCH_HEAD)" == "$pr_sha" ]] || {
+              echo "::error::PR changed while fetching. Retry with the new head."
+              exit 1
+            }
+            merge_qa() {
+              if ! git merge --no-edit --no-ff "$1"; then
+                git merge --abort || true
+                echo "::error::QA merge conflict. No branch was pushed or deployment made."
+                exit 1
+              fi
+            }
+            merge_qa "$main_sha"
+            merge_qa "$pr_sha"
+            git merge-base --is-ancestor "$main_sha" HEAD
+            git merge-base --is-ancestor "$pr_sha" HEAD
+          fi
+
+          # A branch push must not bypass these checks via Vercel's Git integration.
+          jq -e '.git.deploymentEnabled == false' vercel.json >/dev/null || {
+            echo "::error::Candidate must keep Vercel automatic Git deployments disabled."
+            exit 1
+          }
+          candidate_sha="$(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$qa_sha" "$candidate_sha"
+          {
+            echo "qa_sha=$qa_sha"
+            echo "main_sha=$main_sha"
+            echo "pr_sha=$pr_sha"
+            echo "sha=$candidate_sha"
+          } >> "$GITHUB_OUTPUT"
+          echo "QA candidate: $candidate_sha (previous QA: $qa_sha; PR head: ${pr_sha:-none})"
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Run Biome Check
+        run: yarn biome:verify:all
+
+      - name: Pull Vercel QA environment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --yes vercel@latest pull --yes --environment=qa-and-testing --token="$VERCEL_TOKEN"
+
+      - name: Build Vercel prebuilt QA artifact
+        env:
+          NODE_OPTIONS: --max_old_space_size=8192
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --yes vercel@latest build --target=qa-and-testing --token="$VERCEL_TOKEN"
+
+      - name: Run tests
+        run: yarn test
+
+      - name: Install Playwright Chromium
+        run: yarn playwright install --with-deps chromium
+
+      - name: Run Playwright screenshots
+        run: yarn test:e2e
+
+      - name: Recheck QA environment before publishing
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          ALLOW_SHARED_PRODUCTION_TOKEN_DATABASE: ${{ inputs.allow_shared_production_token_database }}
+        run: bash "$RUNNER_TEMP/check-qa-environment.sh"
+
+      - name: Publish verified candidate to QA branch only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          QA_SHA: ${{ steps.candidate.outputs.qa_sha }}
+          MAIN_SHA: ${{ steps.candidate.outputs.main_sha }}
+          PR_SHA: ${{ steps.candidate.outputs.pr_sha }}
+          CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$CANDIDATE_SHA" ]]
+          [[ "$(git branch --show-current)" == "qa-and-testing" ]]
+          authorization="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$authorization"
+          authenticated_git() {
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $authorization" "$@"
+          }
+          remote_sha() {
+            authenticated_git ls-remote --exit-code origin "refs/heads/$1" | cut -f1
+          }
+          [[ "$(remote_sha qa-and-testing)" == "$QA_SHA" ]] || {
+            echo "::error::QA branch changed during checks. Retry."
+            exit 1
+          }
+          if [[ -n "$PR_NUMBER" ]]; then
+            [[ "$(remote_sha main)" == "$MAIN_SHA" ]] || {
+              echo "::error::Main changed during checks. Retry."
+              exit 1
+            }
+            current_pr="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+              jq -er --arg repo "$GITHUB_REPOSITORY" '
+                select(.state == "open" and .base.ref == "main"
+                  and .base.repo.full_name == $repo and .head.repo.full_name == $repo) | .head.sha
+              ')"
+            [[ "$current_pr" == "$PR_SHA" ]] || {
+              echo "::error::PR changed during checks. Retry."
+              exit 1
+            }
+            # Never force-push, or publish to main/production.
+            authenticated_git push origin "$CANDIDATE_SHA:refs/heads/qa-and-testing"
+          fi
+          [[ "$(remote_sha qa-and-testing)" == "$CANDIDATE_SHA" ]]
+
+      - name: Deploy Vercel prebuilt QA
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$CANDIDATE_SHA" ]]
+          deployment_url="$(npx --yes vercel@latest deploy --prebuilt --target=qa-and-testing \
+            --meta githubCommitRef=qa-and-testing --meta "githubCommitSha=$CANDIDATE_SHA" \
+            --token="$VERCEL_TOKEN")"
+          echo "QA deployment: $deployment_url"
+          deployment_host="${deployment_url#https://}"
+          [[ "$deployment_host" =~ ^[a-zA-Z0-9.-]+[.]vercel[.]app$ ]]
+          # The custom environment should assign its configured domain itself.
+          # Verify that domain and generated URL resolve to the same ready deployment.
+          get_deployment() {
+            curl --silent --show-error --fail --retry 2 --max-time 30 \
+              --header "Authorization: Bearer $VERCEL_TOKEN" \
+              "https://api.vercel.com/v13/deployments/$1?teamId=$VERCEL_ORG_ID" |
+              jq -ce '{id, projectId, readyState, target, meta: {githubCommitSha: .meta.githubCommitSha, githubCommitRef: .meta.githubCommitRef}}'
+          }
+          deployment="$(get_deployment "$deployment_host")"
+          deployment_id="$(jq -er --arg project "$VERCEL_PROJECT_ID" --arg sha "$CANDIDATE_SHA" '
+            select(.projectId == $project and .readyState == "READY"
+              and .target != "production" and .meta.githubCommitSha == $sha
+              and .meta.githubCommitRef == "qa-and-testing") | .id
+          ' <<<"$deployment")"
+          alias_verified=false
+          for attempt in {1..12}; do
+            if domain="$(get_deployment qa.goodwallet.xyz)" &&
+              jq -e --arg id "$deployment_id" '.id == $id' <<<"$domain" >/dev/null; then
+              alias_verified=true
+              break
+            fi
+            sleep 5
+          done
+          [[ "$alias_verified" == true ]] || {
+            echo "::error::QA deployment created, but qa.goodwallet.xyz has not been confirmed on it."
+            exit 1
+          }
+          echo "QA candidate $CANDIDATE_SHA deployed to https://qa.goodwallet.xyz" >> "$GITHUB_STEP_SUMMARY"
+          echo "$deployment_url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Playwright screenshots and failure artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-artifacts
+          path: |
+            tests-playwright/screenshots/
+            tests-playwright/artifacts/
+          if-no-files-found: warn
