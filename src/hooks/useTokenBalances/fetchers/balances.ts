@@ -16,6 +16,23 @@ export type Balances = {
 }
 
 /**
+ * Sums the USD value of every priced balance, ignoring balances without a price
+ */
+export function getAggregatedUsdValue(
+  balances: ReadonlyArray<TokenBalance>,
+): Balances["aggregatedUsdValue"] {
+  let aggUsdValueFixedNumber = parseAmount(0)
+  for (const balance of balances) {
+    if (balance.hasValue) {
+      aggUsdValueFixedNumber = aggUsdValueFixedNumber.add(
+        parseAmount(balance.usdValue),
+      )
+    }
+  }
+  return aggUsdValueFixedNumber.toString()
+}
+
+/**
  * Mutates balances
  */
 export function getBalances(
@@ -52,17 +69,7 @@ export function getBalances(
     true,
   )
 
-  // Aggregated USD Value
-  let aggUsdValueFixedNumber = parseAmount(0)
-  for (const t of byUsdValue) {
-    if (t.hasValue) {
-      aggUsdValueFixedNumber = aggUsdValueFixedNumber.add(
-        parseAmount(t.usdValue),
-      )
-    }
-  }
-  const aggregatedUsdValue: Balances["aggregatedUsdValue"] =
-    aggUsdValueFixedNumber.toString()
+  const aggregatedUsdValue = getAggregatedUsdValue(byUsdValue)
 
   return { byChain, byUsdValue, aggregatedUsdValue }
 }

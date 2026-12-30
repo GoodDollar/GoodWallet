@@ -7,7 +7,7 @@ import { AVAILABLE_EVM_CHAINS } from "@/chain/chains"
 import { EVM_FAMILY } from "@/chain/types"
 import { NormalizedAddressMap } from "@/hooks/useTokenBalances/NormalizedAddressMap"
 
-import { getViemClient } from "./viemClients"
+import { getPublicFirstViemClient, getViemClient } from "./viemClients"
 
 const MULTICALL_MAX_CALLS = 100
 const MULTICALL_ABI = parseAbi([
@@ -15,17 +15,25 @@ const MULTICALL_ABI = parseAbi([
   "function getEthBalance(address addr) view returns (uint256 balance)",
 ])
 
-export async function getAmounts(
+export type MulticallBalancesResult = {
+  balances: NormalizedAddressMap<string, FixedNumber>
+  failedTokens: string[]
+}
+
+export async function getAmountsWithFailures(
   chainId: number,
   tokens: ReadonlyMap<string, { readonly decimals: number }>,
   walletAddress: string,
-): Promise<NormalizedAddressMap<string, FixedNumber>> {
+  rpcUrl?: string,
+): Promise<MulticallBalancesResult> {
   const multicallAddress =
     AVAILABLE_EVM_CHAINS.get(chainId)?.contracts?.multicall3?.address
   if (!multicallAddress) {
     throw new Error(`No multicall address found for chain id ${chainId}`)
   }
-  const client = await getViemClient(chainId)
+  const client = rpcUrl
+    ? await getViemClient(chainId, rpcUrl)
+    : await getPublicFirstViemClient(chainId)
   const callData = imap(tokens.keys(), (tokenAddress) =>
     isNativeToken(tokenAddress)
       ? {
@@ -48,6 +56,7 @@ export async function getAmounts(
   const chunks = chunked(callData, MULTICALL_MAX_CALLS)
   const tokenChunks = chunked(tokens.keys(), MULTICALL_MAX_CALLS)
   const balances = new NormalizedAddressMap<string, FixedNumber>(EVM_FAMILY)
+  const failedTokens: string[] = []
 
   const successfulReads = await Promise.all(
     imap(izip(chunks, tokenChunks), async ([calls, tokenAddresses]) => {
@@ -69,6 +78,7 @@ export async function getAmounts(
           console.error(
             `Error retrieving balance for token address ${tokenAddress}`,
           )
+          failedTokens.push(tokenAddress)
           continue
         }
         successfulReads += 1
@@ -92,5 +102,18 @@ export async function getAmounts(
   if (tokens.size > 0 && successfulReads.every((count) => count === 0)) {
     throw new Error(`No successful balance reads on chain ${chainId}`)
   }
+  return { balances, failedTokens }
+}
+
+export async function getAmounts(
+  chainId: number,
+  tokens: ReadonlyMap<string, { readonly decimals: number }>,
+  walletAddress: string,
+): Promise<NormalizedAddressMap<string, FixedNumber>> {
+  const { balances } = await getAmountsWithFailures(
+    chainId,
+    tokens,
+    walletAddress,
+  )
   return balances
 }

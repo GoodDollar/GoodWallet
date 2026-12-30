@@ -163,6 +163,22 @@ export function resolveRpcUrls(
   return urls
 }
 
+export function isAlchemyRpcUrl(value: string): boolean {
+  try {
+    return /(^|\.)alchemy(?:api)?\.io$|(^|\.)alchemy\.com$/.test(
+      new URL(value).hostname,
+    )
+  } catch {
+    return false
+  }
+}
+
 export function getWalletRpcUrls(chainId: number): string[] {
   return resolveRpcUrls(chainId, rpcUrls[String(chainId)])
+}
+
+export function getPublicFirstRpcUrls(chainId: number): string[] {
+  const urls = getWalletRpcUrls(chainId)
+  const nonAlchemy = urls.filter((url) => !isAlchemyRpcUrl(url))
+  return nonAlchemy.length ? nonAlchemy : urls
 }

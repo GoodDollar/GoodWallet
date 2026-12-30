@@ -20,6 +20,7 @@ import { claimUBIStore } from "@/gooddollar/stores/ubiStore"
 import { useRouteTransition } from "@/hooks/useRouteTransition"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
 import { refreshAmounts } from "@/hooks/useTokenBalances/stores/amountsStore"
+import { useVisibleBalances } from "@/hooks/useTokenBalances/useVisibleBalances"
 import { useSessionContext } from "@/login"
 import { useDefaultLoginMethod } from "@/sections/Login/useDefaultLoginMethod"
 import {
@@ -89,7 +90,9 @@ export default function WalletSection({
     [authProvider, setDefaultLoginMethod],
   )
 
-  const { tokens, balances, isValidating } = useTokenBalances()
+  const { tokens, isValidating } = useTokenBalances()
+  // Total shown on the profile card uses the same spam/dust policy as the token list
+  const visibleBalances = useVisibleBalances()
   const { sessions, initializeWalletConnect } = useSnapshot(walletConnectState)
 
   const handleForceRefresh = useCallback(() => {
@@ -130,12 +133,12 @@ export default function WalletSection({
 
   useDebouncedEffect(
     () => {
-      if (isValidating || !balances || !tokens) {
+      if (isValidating || !visibleBalances || !tokens) {
         return
       }
-      updateNetWorth(balances, tokens)
+      updateNetWorth(visibleBalances, tokens)
     },
-    [balances, tokens, isValidating, updateNetWorth],
+    [visibleBalances, tokens, isValidating, updateNetWorth],
     5000,
   )
 
@@ -255,7 +258,7 @@ export default function WalletSection({
             aggregatedUsdValue={
               config.playwrightTestMode
                 ? "124.68"
-                : balances?.aggregatedUsdValue
+                : visibleBalances?.aggregatedUsdValue
             }
             isLoadingValue={config.playwrightTestMode ? false : isValidating}
             onRefresh={handleForceRefresh}

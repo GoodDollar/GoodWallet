@@ -41,7 +41,10 @@ export const captureEvent = async (event: AnalyticsEvent) => {
   track(type, { ...rest })
 }
 
-export const updateNetWorth = async (balances: Balances, tokens: Tokens) => {
+export const updateNetWorth = async (
+  balances: Pick<Balances, "byUsdValue" | "aggregatedUsdValue">,
+  tokens: Tokens,
+) => {
   if (trackingPreferences.Amplitude === "denied") return
 
   const { Identify, identify } = await import("@amplitude/analytics-browser")

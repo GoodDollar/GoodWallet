@@ -7,6 +7,7 @@ import { Slide1, Text } from "ui"
 import { getChainName } from "@/chain/chains"
 import { LoadingSpinner } from "@/components/Snippet/LoadingSpinner"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { useVisibleBalances } from "@/hooks/useTokenBalances/useVisibleBalances"
 import { useSelectedCurrency } from "@/stores/currencyStore"
 import type { TokenIdentifier } from "@/tokens/types"
 import { useTranslation } from "@/translations"
@@ -29,15 +30,16 @@ export const TokenList = ({
   hasDivider,
   useAlt = false,
 }: TokenListProps) => {
-  const { balances, tokens, isLoading } = useTokenBalances()
+  const { tokens, isLoading } = useTokenBalances()
+  const visibleBalances = useVisibleBalances()
   const selectedCurrency = useSelectedCurrency()
   const { translations } = useTranslation()
 
   const tokenList = useMemo(
     () =>
       tokens &&
-      balances &&
-      balances.byUsdValue.flatMap((balance) => {
+      visibleBalances &&
+      visibleBalances.byUsdValue.flatMap((balance) => {
         const token = tokens.getBy(balance)
         const { chainId } = balance
 
@@ -45,17 +47,19 @@ export const TokenList = ({
           return []
         }
 
-        return token === undefined
-          ? []
-          : [
-              {
-                ...token,
-                ...balance,
-                chainName: getChainName(chainId),
-              },
-            ]
+        if (token === undefined) {
+          return []
+        }
+
+        return [
+          {
+            ...token,
+            ...balance,
+            chainName: getChainName(chainId),
+          },
+        ]
       }),
-    [tokens, balances, selectedChainId],
+    [tokens, visibleBalances, selectedChainId],
   )
 
   return (
