@@ -131,10 +131,9 @@ export const ProfileCard = ({
               <div className="flex items-center gap-2">
                 <div className="text-4xl text-gradient-color">
                   <span className="font-semibold" translate="no">
-                    {formatTokenValue(
-                      aggregatedUsdValue ?? 0,
-                      selectedCurrency,
-                    )}
+                    {aggregatedUsdValue !== undefined
+                      ? formatTokenValue(aggregatedUsdValue, selectedCurrency)
+                      : "—"}
                   </span>
                 </div>
                 {onRefresh && (

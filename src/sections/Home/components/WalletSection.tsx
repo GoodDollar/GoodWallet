@@ -90,7 +90,7 @@ export default function WalletSection({
     [authProvider, setDefaultLoginMethod],
   )
 
-  const { tokens, balances, isValidating } = useTokenBalances()
+  const { tokens, isValidating } = useTokenBalances()
   // Total shown on the profile card uses the same spam/dust policy as the token list
   const visibleBalances = useVisibleBalances()
   const { sessions, initializeWalletConnect } = useSnapshot(walletConnectState)
@@ -133,12 +133,12 @@ export default function WalletSection({
 
   useDebouncedEffect(
     () => {
-      if (isValidating || !balances || !tokens) {
+      if (isValidating || !visibleBalances || !tokens) {
         return
       }
-      updateNetWorth(balances, tokens)
+      updateNetWorth(visibleBalances, tokens)
     },
-    [balances, tokens, isValidating, updateNetWorth],
+    [visibleBalances, tokens, isValidating, updateNetWorth],
     5000,
   )
 

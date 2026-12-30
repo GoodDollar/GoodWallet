@@ -7,7 +7,7 @@ import { AVAILABLE_EVM_CHAINS } from "@/chain/chains"
 import { EVM_FAMILY } from "@/chain/types"
 import { NormalizedAddressMap } from "@/hooks/useTokenBalances/NormalizedAddressMap"
 
-import { getPublicFirstViemClient } from "./viemClients"
+import { getPublicFirstViemClient, getViemClient } from "./viemClients"
 
 const MULTICALL_MAX_CALLS = 100
 const MULTICALL_ABI = parseAbi([
@@ -24,13 +24,16 @@ export async function getAmountsWithFailures(
   chainId: number,
   tokens: ReadonlyMap<string, { readonly decimals: number }>,
   walletAddress: string,
+  rpcUrl?: string,
 ): Promise<MulticallBalancesResult> {
   const multicallAddress =
     AVAILABLE_EVM_CHAINS.get(chainId)?.contracts?.multicall3?.address
   if (!multicallAddress) {
     throw new Error(`No multicall address found for chain id ${chainId}`)
   }
-  const client = await getPublicFirstViemClient(chainId)
+  const client = rpcUrl
+    ? await getViemClient(chainId, rpcUrl)
+    : await getPublicFirstViemClient(chainId)
   const callData = imap(tokens.keys(), (tokenAddress) =>
     isNativeToken(tokenAddress)
       ? {

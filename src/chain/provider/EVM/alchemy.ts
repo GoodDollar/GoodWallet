@@ -19,6 +19,7 @@ type Address = string
 export type AlchemyBalancesResult = {
   balances: Map<Address, string>
   failedTokens: Address[]
+  resolvedTokens: Address[]
 }
 
 export async function getTokenBalancesWithFailures(
@@ -48,6 +49,7 @@ export async function getTokenBalancesWithFailures(
 
   const balances = new NormalizedAddressMap<Address, string>("EVM")
   const failedTokens: Address[] = []
+  const resolvedTokens: Address[] = []
   for (const balance of parsed.data.result.tokenBalances) {
     if (!trackedTokens.has(balance.contractAddress.toLowerCase())) continue
     if (balance.error || balance.tokenBalance == null) {
@@ -57,11 +59,12 @@ export async function getTokenBalancesWithFailures(
       failedTokens.push(balance.contractAddress)
       continue
     }
+    resolvedTokens.push(balance.contractAddress)
     if (BigInt(balance.tokenBalance) > BigInt(0)) {
       balances.set(balance.contractAddress, balance.tokenBalance)
     }
   }
-  return { balances, failedTokens }
+  return { balances, failedTokens, resolvedTokens }
 }
 
 export async function getTokenBalances(

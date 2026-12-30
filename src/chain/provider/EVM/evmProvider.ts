@@ -75,32 +75,59 @@ export const getEVMProvider = (): EVMProvider => {
         const nativeFailed =
           nativeToken !== undefined &&
           failedSet.has(nativeToken.address.toLowerCase())
+        const erc20FailedSet = new Set(
+          nativeFailed && nativeToken
+            ? [...failedSet].filter(
+                (addr) => addr !== nativeToken.address.toLowerCase(),
+              )
+            : failedSet,
+        )
         const unresolved = new Set(failedSet)
 
-        try {
-          const [alchemyResult, nativeBalanceWei] = await Promise.all([
-            alchemy.getTokenBalancesWithFailures(rpc, address, failedSet),
-            nativeFailed && nativeToken
-              ? getViemClient(chainId, rpc).then((client) =>
-                  client.getBalance({ address: address as Address }),
-                )
-              : Promise.resolve(undefined),
-          ])
-          if (nativeFailed && nativeToken && nativeBalanceWei !== undefined) {
-            unresolved.delete(nativeToken.address.toLowerCase())
-            if (nativeBalanceWei > BigInt(0)) {
-              balances.set(
-                nativeToken.address,
-                parseAmount(nativeBalanceWei, nativeToken.decimals),
+        const [alchemySettled, nativeSettled] = await Promise.allSettled([
+          erc20FailedSet.size > 0
+            ? alchemy.getTokenBalancesWithFailures(rpc, address, erc20FailedSet)
+            : Promise.resolve(undefined),
+          nativeFailed && nativeToken
+            ? getViemClient(chainId, rpc).then((client) =>
+                client.getBalance({ address: address as Address }),
               )
-            }
+            : Promise.resolve(undefined),
+        ])
+
+        if (
+          nativeFailed &&
+          nativeToken &&
+          nativeSettled.status === "fulfilled" &&
+          nativeSettled.value !== undefined
+        ) {
+          unresolved.delete(nativeToken.address.toLowerCase())
+          if (nativeSettled.value > BigInt(0)) {
+            balances.set(
+              nativeToken.address,
+              parseAmount(nativeSettled.value, nativeToken.decimals),
+            )
           }
-          const alchemyFailedSet = new Set(
-            alchemyResult.failedTokens.map((t) => t.toLowerCase()),
+        } else if (nativeFailed && nativeSettled.status === "rejected") {
+          captureEvent({
+            type: AnalyticsEventTypes.TokenBalanceError,
+            chainId,
+            reason: "Alchemy partial native balance recovery failed",
+          })
+        }
+
+        if (
+          alchemySettled.status === "fulfilled" &&
+          alchemySettled.value !== undefined
+        ) {
+          const alchemyResult = alchemySettled.value
+          // Only clear addresses Alchemy explicitly returned a valid balance for;
+          // omitted tokens stay unresolved so prior balances are preserved.
+          const alchemyResolvedSet = new Set(
+            alchemyResult.resolvedTokens.map((t) => t.toLowerCase()),
           )
-          for (const failedAddress of failedSet) {
-            if (nativeToken?.address.toLowerCase() === failedAddress) continue
-            if (!alchemyFailedSet.has(failedAddress)) {
+          for (const failedAddress of erc20FailedSet) {
+            if (alchemyResolvedSet.has(failedAddress)) {
               unresolved.delete(failedAddress)
             }
           }
@@ -113,7 +140,10 @@ export const getEVMProvider = (): EVMProvider => {
               )
             }
           }
-        } catch {
+        } else if (
+          erc20FailedSet.size > 0 &&
+          alchemySettled.status === "rejected"
+        ) {
           captureEvent({
             type: AnalyticsEventTypes.TokenBalanceError,
             chainId,
@@ -140,24 +170,62 @@ export const getEVMProvider = (): EVMProvider => {
         const amountsForChain = new NormalizedAddressMap<string, FixedNumber>(
           EVM_FAMILY,
         )
-        const [alchemyResult, nativeBalanceWei] = await Promise.all([
-          alchemy.getTokenBalancesWithFailures(
-            rpc,
-            address,
-            new Set([...tokensOfChain.keys()].map((key) => key.toLowerCase())),
-          ),
+        const trackedTokens = new Set(
+          [...tokensOfChain.keys()].map((key) => key.toLowerCase()),
+        )
+        const [alchemySettled, nativeSettled] = await Promise.allSettled([
+          alchemy.getTokenBalancesWithFailures(rpc, address, trackedTokens),
           nativeToken
             ? getViemClient(chainId, rpc).then((client) =>
                 client.getBalance({ address: address as Address }),
               )
-            : Promise.resolve(BigInt(0)),
+            : Promise.resolve(undefined),
         ])
-        if (nativeToken && nativeBalanceWei > BigInt(0)) {
-          amountsForChain.set(
-            nativeToken.address,
-            parseAmount(nativeBalanceWei, nativeToken.decimals),
-          )
+
+        if (alchemySettled.status === "rejected") {
+          // If the proprietary Alchemy method rejects, try standard multicall
+          // against the configured Alchemy RPC before giving up.
+          captureEvent({
+            type: AnalyticsEventTypes.TokenBalanceError,
+            chainId,
+            reason:
+              "Alchemy token balances failed; falling back to multicall on configured RPC",
+          })
+          const { balances, failedTokens } =
+            await multicall.getAmountsWithFailures(
+              chainId,
+              tokensOfChain,
+              address,
+              rpc,
+            )
+          setFailedTokenAddresses(balances, failedTokens)
+          return balances
         }
+
+        const alchemyResult = alchemySettled.value
+        const failedTokens = [...alchemyResult.failedTokens]
+
+        if (nativeToken) {
+          if (
+            nativeSettled.status === "fulfilled" &&
+            nativeSettled.value !== undefined
+          ) {
+            if (nativeSettled.value > BigInt(0)) {
+              amountsForChain.set(
+                nativeToken.address,
+                parseAmount(nativeSettled.value, nativeToken.decimals),
+              )
+            }
+          } else {
+            failedTokens.push(nativeToken.address)
+            captureEvent({
+              type: AnalyticsEventTypes.TokenBalanceError,
+              chainId,
+              reason: "Alchemy fallback native balance read failed",
+            })
+          }
+        }
+
         for (const [tokenAddress, amountWei] of alchemyResult.balances) {
           const token = tokensOfChain.get(tokenAddress)
           if (token) {
@@ -167,7 +235,7 @@ export const getEVMProvider = (): EVMProvider => {
             )
           }
         }
-        setFailedTokenAddresses(amountsForChain, alchemyResult.failedTokens)
+        setFailedTokenAddresses(amountsForChain, failedTokens)
         return amountsForChain
       }
     },
