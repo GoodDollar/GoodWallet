@@ -48,7 +48,7 @@
     "preserveWatchOutput": true,
     "skipLibCheck": true,
     "strict": true,
-    "target": "es6",
+    "target": "es2020",
     "jsx": "react-jsx",
     "lib": [
       "dom",
