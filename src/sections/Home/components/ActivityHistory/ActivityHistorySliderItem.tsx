@@ -18,12 +18,15 @@ import {
   formatTokenAmount,
   formatTokenValue,
 } from "@/components/Utils/tokenFormat"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import { useSelectedCurrency } from "@/stores/currencyStore"
+import { useTranslation } from "@/translations"
 
 import type { ActivityHistoryItem } from "./ActivityHistoryItem"
 import styles from "./ActivityHistorySliderItem.module.css"
 
 export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
+  const bubbleTranslations = useTranslation().translations.bubble
   const { data: ens } = useSWRImmutable(
     sliderItem.to && [sliderItem.to, "sliderItemEns"],
     ([addressLike]: string) =>
@@ -56,6 +59,10 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
       : null)
 
   const chain = AVAILABLE_CHAINS.get(sliderItem.chainId)
+  // A private entry restored on this device after a reload keeps no amount (it is never stored): say so instead of
+  // formatting an empty value.
+  const isAmountHidden =
+    BUBBLE_PRIVACY_ENABLED && !!sliderItem.isPrivate && !sliderItem.amount
 
   return (
     <>
@@ -68,13 +75,19 @@ export const SliderItem: React.FC<ActivityHistoryItem> = (sliderItem) => {
       </SliderRow>
       <SliderRow label="Amount">
         <div className="flex gap-x-2 font-semibold" translate="no">
-          <TwoElementStacked
-            el1={formatTokenAmount(sliderItem.amount, sliderItem.symbol)}
-            el2={formatTokenValue(
-              Number(sliderItem.amount) * Number(sliderItem.priceToken),
-              selectedCurrency,
-            )}
-          />
+          {isAmountHidden ? (
+            <span className="text-[#999]">
+              {bubbleTranslations.amountHidden}
+            </span>
+          ) : (
+            <TwoElementStacked
+              el1={formatTokenAmount(sliderItem.amount, sliderItem.symbol)}
+              el2={formatTokenValue(
+                Number(sliderItem.amount) * Number(sliderItem.priceToken),
+                selectedCurrency,
+              )}
+            />
+          )}
           <div>
             <TokenLogo
               address={sliderItem.tokenAddress}

@@ -14,4 +14,6 @@ export type Tx = {
   tokenAddress: string
   method?: string
   txDirection: TxDirection
+  /** A Bubble private (confidential) transfer or shield operation: the amount is encrypted on-chain. */
+  isPrivate?: boolean
 }
