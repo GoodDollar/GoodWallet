@@ -139,7 +139,7 @@ export const useNetworkGasPrice = (enabled = true) => {
   const chainId = tokenId?.chainId
   return useSWRImmutable(
     enabled && chainId ? [chainId, "networkGasPrice"] : null,
-    ([chainId]) => getViemClient(chainId).getGasPrice(),
+    async ([chainId]) => (await getViemClient(chainId)).getGasPrice(),
     { refreshInterval: 10000, keepPreviousData: true },
   )
 }
