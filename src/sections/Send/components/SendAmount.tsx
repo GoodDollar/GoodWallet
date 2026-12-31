@@ -4,9 +4,14 @@ import { formatUnits, parseUnits } from "viem"
 
 import { getChainProvider } from "@/chain/provider/provider"
 import { TokenLogo } from "@/components/TokenLogo/TokenLogo"
-import { formatTokenAmount } from "@/components/Utils/tokenFormat"
+import {
+  formatMaxLabel,
+  formatTokenAmount,
+} from "@/components/Utils/tokenFormat"
 import { isAmountSafe, parseAmount } from "@/ethers-utils"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
+import { useSodaBalances } from "@/lib/soda/useSodaBalances"
 import { TokensDrawer } from "@/sections/Swap/components/TokensDrawer/TokensDrawer"
 import { useSelectedCurrency } from "@/stores/currencyStore"
 import { useTranslation } from "@/translations"
@@ -19,17 +24,45 @@ import {
   setTokenId,
   useFormSnapshot,
 } from "../hooks/form"
-import { useAmountLimits, useSelectedTokens } from "../hooks/transaction"
+import { useNetworkFee } from "../hooks/networkFee"
+import {
+  useAmountLimits,
+  usePrivateSendState,
+  useSelectedTokens,
+} from "../hooks/transaction"
 import styles from "../SendView.module.css"
+import { sendableBubbleToken } from "../utils/privateSendUx"
+import { PrivateBalances } from "./PrivateSend/PrivateBalances"
 
 export const SendAmount = (props: { inert?: boolean }) => {
-  const sendTranslations = useTranslation().translations.send
+  const { translations } = useTranslation()
+  const sendTranslations = translations.send
   const { amountInCrypto, show, amountInSelectedCurrency } = useFormSnapshot()
+  const { isPrivateActive } = usePrivateSendState()
+  const { isLow: isLowGas } = useNetworkFee()
+
+  // Bubble tokens held only privately have no public balance, but can still be sent privately.
+  const { balances: sodaBalances } = useSodaBalances(
+    undefined,
+    BUBBLE_PRIVACY_ENABLED && !props.inert,
+  )
+  const includePrivatelyHeldToken = useCallback(
+    (token: { chainId: number; address: string; decimals: number }) => {
+      const bubbleToken = sendableBubbleToken(token)
+      if (!bubbleToken) return false
+      const privateBalance = sodaBalances?.get(
+        bubbleToken.underlying.toLowerCase(),
+      )?.privateBalance
+      return privateBalance != null && privateBalance > 0n
+    },
+    [sodaBalances],
+  )
   const {
     minAmount,
     maxAmount,
     maxAmountSelectedCurrency,
     minAmountSelectedCurrency,
+    isGasInsufficient,
   } = useAmountLimits() ?? {}
   const selectedCurrency = useSelectedCurrency()
   const { prices } = useTokenBalances()
@@ -73,7 +106,11 @@ export const SendAmount = (props: { inert?: boolean }) => {
 
   const tokenSelectorBtn = (
     <div
-      className={styles.sendAmountTokenSelector}
+      className={
+        BUBBLE_PRIVACY_ENABLED
+          ? `${styles.sendAmountTokenSelector} ${styles.sendAmountTokenSelectorShrinkable}`
+          : styles.sendAmountTokenSelector
+      }
       onClick={() => setOpenDrawer(true)}
     >
       <TokenLogo
@@ -83,7 +120,13 @@ export const SendAmount = (props: { inert?: boolean }) => {
         alt={selectedToken?.symbol || sendTranslations.selectToken}
       />
 
-      <div className={styles.sendAmountTokenInfo}>
+      <div
+        className={
+          BUBBLE_PRIVACY_ENABLED
+            ? `${styles.sendAmountTokenInfo} ${styles.sendAmountTokenInfoShrinkable}`
+            : styles.sendAmountTokenInfo
+        }
+      >
         <Text style="16-600" translate="no">
           {selectedToken?.symbol ?? sendTranslations.selectToken}
           <Icon name="BsCaretDownFill" />
@@ -220,7 +263,19 @@ export const SendAmount = (props: { inert?: boolean }) => {
 
           <Button
             variant="pill"
-            text={sendTranslations.max}
+            // The available amount lives on the pill. In crypto mode the token symbol is right beside it
+            // (token selector); in fiat mode the currency symbol is added so the number is unambiguous.
+            text={
+              !BUBBLE_PRIVACY_ENABLED || !selectedToken
+                ? sendTranslations.max
+                : show === "crypto"
+                  ? formatMaxLabel(sendTranslations.max, maxAmount)
+                  : formatMaxLabel(
+                      sendTranslations.max,
+                      maxAmountSelectedCurrency,
+                      selectedCurrency.symbol,
+                    )
+            }
             disabled={
               !selectedToken || !maxAmount || amountInCrypto === maxAmount
             }
@@ -298,18 +353,26 @@ export const SendAmount = (props: { inert?: boolean }) => {
         )}
         {props.inert || !selectedToken ? null : isExceedingSelectedTokenLimits(
             amountInCrypto ?? "",
-          ) || maxAmount === "0" ? (
+          ) ||
+          (BUBBLE_PRIVACY_ENABLED
+            ? // A low native balance is explained by the low-gas banner instead.
+              (isGasInsufficient || maxAmount === "0") && !isLowGas
+            : maxAmount === "0") ? (
           <Text style="12-400" color="error" align="center">
-            {sendTranslations.insufficientResourcesForNetworkCost(
-              selectedNativeToken?.symbol ?? "",
-              chainProvider?.family === "EVM",
-            )}
+            {BUBBLE_PRIVACY_ENABLED &&
+            isPrivateActive &&
+            isExceedingSelectedTokenLimits(amountInCrypto ?? "")
+              ? translations.bubble.insufficientBalance
+              : sendTranslations.insufficientResourcesForNetworkCost(
+                  selectedNativeToken?.symbol ?? "",
+                  chainProvider?.family === "EVM",
+                )}
           </Text>
         ) : isLessThanSelectedTokenLimits(amountInCrypto ?? "") ? (
           <Text style="12-400" color="error" align="center">
             {sendTranslations.lessThanMinimumAmount}
           </Text>
-        ) : (
+        ) : BUBBLE_PRIVACY_ENABLED ? null : (
           <Box width="content" gap="small">
             <Icon name="BsWallet2" />
             <Text style="12-400" color="text-soft" align="center">
@@ -327,10 +390,14 @@ export const SendAmount = (props: { inert?: boolean }) => {
             </Text>
           </Box>
         )}
+        {props.inert || !BUBBLE_PRIVACY_ENABLED ? null : <PrivateBalances />}
       </Box>
 
       <TokensDrawer
         filter="onlyTokensWithBalance"
+        includeToken={
+          BUBBLE_PRIVACY_ENABLED ? includePrivatelyHeldToken : undefined
+        }
         selectedToken={selectedToken}
         isOpen={openDrawer}
         onClose={() => {

@@ -14,6 +14,7 @@ import {
   formatTokenValue,
 } from "@/components/Utils/tokenFormat"
 import { useTokenBalances } from "@/hooks/useTokenBalances"
+import { BUBBLE_PRIVACY_ENABLED } from "@/lib/soda/flags"
 import {
   type SelectedCurrency,
   useSelectedCurrency,
@@ -44,6 +45,8 @@ interface TokensDrawerProps {
   openDrawer?: "origin" | "target"
   selectedToken?: Token
   defaultChainId?: number
+  /** Also list these tokens under "onlyTokensWithBalance" (e.g. tokens held only in a private Bubble balance). */
+  includeToken?: (token: Token) => boolean
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -59,6 +62,7 @@ export const TokensDrawer = ({
   onSelect,
   selectedToken,
   defaultChainId,
+  includeToken,
 }: TokensDrawerProps) => {
   const { tokens, prices, balances } = useTokenBalances()
   const { translations } = useTranslation()
@@ -95,14 +99,15 @@ export const TokensDrawer = ({
         const hasBalance = !!balance?.amount
         const passesFilter =
           filter === "allTokens" ||
-          (filter === "onlyTokensWithBalance" && hasBalance)
+          (filter === "onlyTokensWithBalance" &&
+            (hasBalance || !!includeToken?.(token)))
         if (passesFilter) {
           fullTokens.push({ token, balance, priceUsd })
         }
       })
     })
     return fullTokens
-  }, [tokens, balances, prices, filter])
+  }, [tokens, balances, prices, filter, includeToken])
 
   // ─── Chain filter pills (horizontal scrollable) ───
   const availableChainIds = useMemo(() => {
@@ -154,7 +159,12 @@ export const TokensDrawer = ({
   const closeDetailsDrawer = useCallback(() => setDetailsToken(undefined), [])
 
   // ─── Empty state: no tokens with balance → show onramp guide ───
-  if (filter === "onlyTokensWithBalance" && !balances?.byUsdValue.length) {
+  // With Bubble privacy on, a token held only privately (via `includeToken`) also counts as something to show.
+  const isEmpty =
+    BUBBLE_PRIVACY_ENABLED && includeToken
+      ? !filteredFullTokens.length
+      : !balances?.byUsdValue.length
+  if (filter === "onlyTokensWithBalance" && isEmpty) {
     return (
       <Drawer open={isOpen} onClose={onClose}>
         <CryptoOnRampGuide />
