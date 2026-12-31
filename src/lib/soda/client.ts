@@ -331,7 +331,8 @@ export class SodaClient {
       keyStore ?? createSessionKeyStore(this.network.keyEnvironment)
   }
 
-  get publicClient(): PublicClient {
+  /** The wallet's fallback-RPC viem client for this network (`getViemClient` caches it per chain). */
+  get publicClient(): Promise<PublicClient> {
     return getViemClient(this.network.chainId)
   }
 
@@ -415,7 +416,7 @@ export class SodaClient {
   }
 
   async readPublicBalance(token: BubbleToken): Promise<bigint> {
-    return this.publicClient.readContract({
+    return (await this.publicClient).readContract({
       address: token.underlying,
       abi: ERC20_ABI,
       functionName: "balanceOf",
@@ -430,7 +431,7 @@ export class SodaClient {
    */
   async readPrivateBalance(token: BubbleToken): Promise<bigint | null> {
     if (!this.isOnboarded()) return null
-    const handle = await this.publicClient.readContract({
+    const handle = await (await this.publicClient).readContract({
       address: token.confidential,
       abi: CONFIDENTIAL_TOKEN_ABI,
       functionName: "confidentialBalanceOf",
@@ -451,7 +452,7 @@ export class SodaClient {
   }
 
   async readAllowance(token: BubbleToken): Promise<bigint> {
-    return this.publicClient.readContract({
+    return (await this.publicClient).readContract({
       address: token.underlying,
       abi: ERC20_ABI,
       functionName: "allowance",
@@ -697,7 +698,7 @@ export class SodaClient {
    */
   async isTransactionKnown(hash: Hash): Promise<boolean> {
     try {
-      await this.publicClient.getTransaction({ hash })
+      await (await this.publicClient).getTransaction({ hash })
       return true
     } catch (e) {
       if (e instanceof Error && e.name === "TransactionNotFoundError") {
@@ -731,7 +732,7 @@ export class SodaClient {
     const signedTx = this.#signedTxs.get(hash)
     if (!signedTx) throw new BroadcastOutcomeUnknownError(hash, undefined)
     try {
-      await this.publicClient.sendRawTransaction({
+      await (await this.publicClient).sendRawTransaction({
         serializedTransaction: signedTx,
       })
       return
@@ -760,21 +761,22 @@ export class SodaClient {
     hash: Hash,
     { waitForNonce = true }: { waitForNonce?: boolean } = {},
   ): Promise<TransactionReceipt> {
-    const receipt = await waitForReceipt(this.publicClient, hash)
+    const publicClient = await this.publicClient
+    const receipt = await waitForReceipt(publicClient, hash)
     if (!waitForNonce) return receipt
     const minedHash = receipt.transactionHash
     try {
-      const tx = await this.publicClient.getTransaction({ hash: minedHash })
+      const tx = await publicClient.getTransaction({ hash: minedHash })
       const ethersProvider = getEthersProvider(this.network.chainId)
       const caughtUp = await waitForNonceAbove(
         [
           () =>
-            this.publicClient.getTransactionCount({
+            publicClient.getTransactionCount({
               address: this.account,
               blockTag: "latest",
             }),
           () =>
-            this.publicClient.getTransactionCount({
+            publicClient.getTransactionCount({
               address: this.account,
               blockTag: "pending",
             }),
@@ -825,7 +827,7 @@ export class SodaClient {
     if (!isAddress(recipient))
       throw new Error("Enter a valid recipient address.")
     return confirmConfidentialTransfer({
-      publicClient: this.publicClient,
+      publicClient: await this.publicClient,
       token,
       from: this.account,
       to: getAddress(recipient),
@@ -1101,7 +1103,7 @@ export class SodaClient {
     unwrapRequestId: Hex,
   ): Promise<boolean> {
     try {
-      await this.publicClient.simulateContract({
+      await (await this.publicClient).simulateContract({
         address: token.confidential,
         abi: CONFIDENTIAL_TOKEN_ABI,
         functionName: "claimUnwrapped",
@@ -1143,15 +1145,16 @@ export class SodaClient {
     const deadline = Date.now() + UNWRAP_SETTLEMENT_TIMEOUT_MS
     while (Date.now() < deadline) {
       try {
+        const publicClient = await this.publicClient
         const [finalized, parked] = await Promise.all([
-          this.publicClient.getContractEvents({
+          publicClient.getContractEvents({
             address: token.confidential,
             abi: CONFIDENTIAL_TOKEN_ABI,
             eventName: "UnwrapFinalized",
             args: { unwrapRequestId },
             fromBlock,
           }),
-          this.publicClient.getContractEvents({
+          publicClient.getContractEvents({
             address: token.confidential,
             abi: CONFIDENTIAL_TOKEN_ABI,
             eventName: "UnwrapParked",
@@ -1199,7 +1202,7 @@ export class SodaClient {
     }
     let receipt: TransactionReceipt
     try {
-      receipt = await this.publicClient.getTransactionReceipt({ hash })
+      receipt = await (await this.publicClient).getTransactionReceipt({ hash })
     } catch (e) {
       if (
         e instanceof TransactionReceiptNotFoundError ||
@@ -1219,7 +1222,7 @@ export class SodaClient {
         "This transaction is not a Bubble private transfer.",
       )
     }
-    const block = await this.publicClient.getBlock({
+    const block = await (await this.publicClient).getBlock({
       blockNumber: transfer.blockNumber,
     })
     return { ...transfer, timestamp: Number(block.timestamp) }
@@ -1230,7 +1233,7 @@ export class SodaClient {
     handle: bigint | Hex,
     viewer: Address,
   ): Promise<boolean> {
-    return this.publicClient.readContract({
+    return (await this.publicClient).readContract({
       address: this.network.gcAcl,
       abi: GCACL_ABI,
       functionName: "isPermitted",
