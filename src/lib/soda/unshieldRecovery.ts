@@ -136,11 +136,13 @@ export const isUnwrapSettled = async (
 ): Promise<boolean> => {
   const { unwrapRequestId } = entry
   try {
-    const { blockNumber: fromBlock } =
-      await client.publicClient.getTransactionReceipt({ hash: entry.hash })
+    const publicClient = await client.publicClient
+    const { blockNumber: fromBlock } = await publicClient.getTransactionReceipt(
+      { hash: entry.hash },
+    )
     const logs = await Promise.all(
       SETTLEMENT_EVENTS.map((eventName) =>
-        client.publicClient.getContractEvents({
+        publicClient.getContractEvents({
           address: token.confidential,
           abi: CONFIDENTIAL_TOKEN_ABI,
           eventName,
@@ -181,7 +183,7 @@ export const resolvePendingUnwrap = async (
   }
   let receipt
   try {
-    receipt = await client.publicClient.getTransactionReceipt({
+    receipt = await (await client.publicClient).getTransactionReceipt({
       hash: entry.hash,
     })
   } catch (e) {
@@ -224,7 +226,7 @@ const readClaimedAmount = async (
   claimHash: Hash,
 ): Promise<bigint | null> => {
   try {
-    const { logs } = await client.publicClient.getTransactionReceipt({
+    const { logs } = await (await client.publicClient).getTransactionReceipt({
       hash: claimHash,
     })
     const claimed = parseEventLogs({
